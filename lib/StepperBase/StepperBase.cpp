@@ -1,6 +1,7 @@
 #include "StepperBase.hpp"
 
 #include <Pulse.hpp>
+#include <hardware/clocks.h>
 #include <pico/stdlib.h>
 
 StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
@@ -291,7 +292,9 @@ void StepperBase::initStepPio(PIO pio, uint sm, uint offset)
     pio_gpio_init(pio, pinStep);
     pio_sm_set_consecutive_pindirs(pio, sm, pinStep, 1, true);
 
-    sm_config_set_clkdiv(&c, 75.0f);
+    // Run the PIO at 1 MHz on both RP2040 and RP2350, so one delay cycle
+    // is 1 us. Pulse.pio holds STEP high for 5 cycles (5 us).
+    sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / 1000000.0f);
 
     pio_sm_init(pio, sm, offset, &c);
     pio_sm_set_enabled(pio, sm, true);

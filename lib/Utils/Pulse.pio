@@ -1,7 +1,9 @@
 .program pulse
+; clkdiv 125 at 125 MHz = 1 MHz, so one delay cycle is 1 us.
+; STEP is high for 5 cycles (5 us) and low for 1 cycle.
 ; Wait for trigger (any value pushed to TX FIFO)
 loop:
     pull block        ; wait for new trigger value
-    set pins, 1 [4]   ; pin HIGH 
+    set pins, 1 [4]   ; pin HIGH for 5 us
     set pins, 0       ; pin LOW
     jmp loop          ; wait again
