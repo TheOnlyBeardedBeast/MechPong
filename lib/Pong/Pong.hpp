@@ -42,6 +42,8 @@ private:
     Player lastWinner = Player::NOONE;
     Player shooter = Player::NOONE;
     float pendingShotAngle = 0.0f;
+    // Guards against re-bouncing while the target cannot leave the wall.
+    bool wallBounceApplied = false;
     ScoreBoard score;
     WavTrigger *sound;
 };

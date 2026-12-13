@@ -389,6 +389,7 @@ void Pong::runMatch()
 
             this->shooter = nextShooter;
             this->sound->trackPlayPoly(2);
+            this->wallBounceApplied = false;
             this->gameState = GameState::HIT_PROGRESS;
             return;
         }
@@ -449,10 +450,21 @@ void Pong::hitProgress()
     long y = this->ball->getY();
     long yTarget = this->ball->_yStepper->targetPosition();
 
-    // Keep the ball bouncing while X brakes onto the contact line.
-    if ((y >= GAMEPLAY_AREA_Y && yTarget >= (long)GAMEPLAY_AREA_Y) ||
-        (y <= 0 && yTarget <= 0))
+    // Keep the ball bouncing while X brakes onto the contact line. The
+    // target-position test makes this a one-shot per wall contact; the flag
+    // guards the case where bounce() cannot move the Y target away from the
+    // wall (e.g. a perfectly horizontal 90/270 degree bounce).
+    bool atWall =
+        (y >= GAMEPLAY_AREA_Y && yTarget >= (long)GAMEPLAY_AREA_Y) ||
+        (y <= 0 && yTarget <= 0);
+
+    if (!atWall)
     {
+        this->wallBounceApplied = false;
+    }
+    else if (!this->wallBounceApplied)
+    {
+        this->wallBounceApplied = true;
         this->ball->bounce();
         this->sound->trackPlayPoly(1);
     }

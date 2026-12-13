@@ -99,14 +99,28 @@ bool Ball::needsToMove()
 
 void Ball::bounce()
 {
-    if (this->lastAngle < 180)
+    uint16_t angle = (this->lastAngle < 180)
+                         ? (180 - this->lastAngle)
+                         : (540 - this->lastAngle);
+
+    // cos(90) and cos(270) are exactly zero in the lookup table, so the
+    // reflected shot would have no vertical component and would leave the
+    // ball on the wall. Nudge it back into the playfield.
+    if (fastCos(angle) == 0.0f)
     {
-        this->shootDeg(180 - this->lastAngle, true);
+        bool atFarWall = this->getY() >= GAMEPLAY_AREA_Y;
+
+        if (angle == 90)
+        {
+            angle += atFarWall ? ANGLE_STEP : -ANGLE_STEP;
+        }
+        else
+        {
+            angle += atFarWall ? -ANGLE_STEP : ANGLE_STEP;
+        }
     }
-    else
-    {
-        this->shootDeg(540 - this->lastAngle, true);
-    }
+
+    this->shootDeg(angle, true);
 }
 
 void Ball::shootDeg(uint16_t degrees, bool isBounce)
