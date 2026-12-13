@@ -1,7 +1,5 @@
 #include <Configuration.hpp>
 #include <TrigTables.hpp>
-#include <GetRelativeAngle.hpp>
-#include <sign.hpp>
 
 #include "Ball.hpp"
 
@@ -224,18 +222,6 @@ void Ball::printInfo()
     Serial.println(this->_yStepper->speed());
     Serial.print("isRunning:");
     Serial.println(this->isRunning());
-}
-
-long Ball::getPossibleHitOffset()
-{
-    uint16_t relativeNagle = getRelativeAngle(this->lastAngle);
-
-    return this->stepsToStopX() * fastTan(relativeNagle) * sign(this->_yStepper->speed());
-}
-
-long Ball::getCenterRelativeTargetPosition()
-{
-    return this->_yStepper->targetPosition() - (GAMEPLAY_AREA_Y >> 1);
 }
 
 Ball::~Ball()

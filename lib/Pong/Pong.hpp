@@ -21,6 +21,7 @@ public:
     void initMatchDone();
     void serveMatch();
     void runMatch();
+    void hitProgress();
     void endMatch();
     void serveProgress();
     void bounceProgess();
@@ -40,6 +41,7 @@ private:
     PongPlayer *players[2] = {NULL,NULL};
     Player lastWinner = Player::NOONE;
     Player shooter = Player::NOONE;
+    float pendingShotAngle = 0.0f;
     ScoreBoard score;
     WavTrigger *sound;
 };

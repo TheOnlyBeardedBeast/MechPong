@@ -1,5 +1,6 @@
 #include "Paddle.hpp"
 #include <Configuration.hpp>
+#include <Ball.hpp>
 #include "sign.hpp"
 
 Paddle *Paddle::instances[2];
@@ -392,138 +393,217 @@ void Paddle::resetAcceleration()
     Paddle::instances[1]->_stepper->setAcceleration(PADDLE_ACCELERATION);
 }
 
-// byte Paddle::tryShoot(long ballPos, long ballTarget, long possibleHitOffset)
-// {
-//     long paddlePos = this->getCenterRelativePosition();
+// ---------------------------------------------------------------------------
+// Collision prediction
+//
+// When the trigger fires, X is exactly stepsToStopX before the paddle contact
+// line. If a hit is assumed, the ball brakes from its current X speed and
+// reaches the paddle after tHit = |vx| / BALL_ACCELERATION. Both the ball and
+// the paddle are stepper driven, so their Y positions at tHit are predicted
+// with the same acceleration/cruise/deceleration shape the steppers use.
+// ---------------------------------------------------------------------------
 
-//     long paddleLeftEdge = paddlePos - PADDLE_WIDTH_HALF;
-//     long paddleRightEdge = paddlePos + PADDLE_WIDTH_HALF;
-//     long ballLeftEdge = ballPos - BALL_WIDTH_HALF;
-//     long ballRightEdge = ballPos + BALL_WIDTH_HALF;
-
-//     long hitzone = PADDLE_WIDTH_HALF + BALL_WIDTH_HALF;
-
-//     // // Check if the ball is within the paddle's bounds
-//     // if (ballRightEdge >= paddleLeftEdge && ballLeftEdge <= paddleRightEdge)
-//     // {
-//     //     // Calculate the difference in positions
-//     //     double relativePosition = (ballPos - paddlePos);
-
-//     //     // Map the relative position to an angle between 30 and 150 degrees
-//     //     return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
-//     // }
-
-//     ballLeftEdge = ballPos + possibleHitOffset - BALL_WIDTH_HALF;
-//     ballRightEdge = ballPos + possibleHitOffset + BALL_WIDTH_HALF;
-
-//     long paddleStopSteps = this->stepsToQuickStop();
-
-//     paddleLeftEdge = paddlePos + paddleStopSteps - PADDLE_WIDTH_HALF;
-//     paddleRightEdge = paddlePos + paddleStopSteps + PADDLE_WIDTH_HALF;
-
-//     if (ballRightEdge >= paddleLeftEdge && ballLeftEdge <= paddleRightEdge)
-//     {
-//         double relativePosition = (ballPos + possibleHitOffset - paddlePos + paddleStopSteps);
-
-//         return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
-//     }
-
-//     ballLeftEdge = ballTarget - BALL_WIDTH_HALF;
-//     ballRightEdge = ballTarget + BALL_WIDTH_HALF;
-
-//     if (ballRightEdge >= paddleLeftEdge && ballLeftEdge <= paddleRightEdge)
-//     {
-//         double relativePosition = (ballTarget - paddlePos + paddleStopSteps);
-
-//         return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
-//     }
-
-//     paddleLeftEdge = paddlePos - PADDLE_WIDTH_HALF;
-//     paddleRightEdge = paddlePos + PADDLE_WIDTH_HALF;
-
-//     // if ((ballPos < paddleLeftEdge && ballTarget > paddleRightEdge + paddleStopSteps) ||
-//     //     (ballPos > paddleRightEdge && ballTarget < paddleLeftEdge + paddleStopSteps))
-//     // {
-//     //     // double relativePosition = (ballPos - paddlePos);
-//     //     // return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
-//     //     return 90;
-//     // }
-
-//     if ((ballPos < paddleLeftEdge && ballTarget > paddleRightEdge + paddleStopSteps) ||
-//         (ballPos > paddleRightEdge && ballTarget < paddleLeftEdge + paddleStopSteps))
-//     {
-//         long estimatedCrossPos = (paddleLeftEdge + paddleRightEdge + paddleStopSteps) / 2;
-
-//         double relativePosition = estimatedCrossPos - paddlePos + paddleStopSteps;
-
-//         relativePosition = constrain(relativePosition, -hitzone, hitzone);
-
-//         return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
-//     }
-
-//     // No collision
-//     return 0;
-// }
-
-byte Paddle::tryShoot(long ballPos, long ballTarget, long possibleHitOffset)
+namespace
 {
-    long paddlePos = this->getCenterRelativePosition();
-    long paddleStopSteps = this->stepsToQuickStop();
-
-    long hitzone = PADDLE_WIDTH_HALF;
-
-    // Paddle edges - current and future (after stop steps)
-    long paddleLeftEdge = paddlePos - PADDLE_WIDTH_HALF;
-    long paddleRightEdge = paddlePos + PADDLE_WIDTH_HALF;
-    long paddleLeftEdgeFuture = paddleLeftEdge + paddleStopSteps;
-    long paddleRightEdgeFuture = paddleRightEdge + paddleStopSteps;
-
-    // Ball edges - raw position
-    long ballLeftEdge = ballPos - BALL_WIDTH_HALF;
-    long ballRightEdge = ballPos + BALL_WIDTH_HALF;
-
-    // Ball edges - with possibleHitOffset
-    long ballLeftEdgeOffset = ballPos + possibleHitOffset - BALL_WIDTH_HALF;
-    long ballRightEdgeOffset = ballPos + possibleHitOffset + BALL_WIDTH_HALF;
-
-    // Ball edges - target position
-    long ballLeftEdgeTarget = ballTarget - BALL_WIDTH_HALF;
-    long ballRightEdgeTarget = ballTarget + BALL_WIDTH_HALF;
-
-    // First check: raw position overlap
-    // if (ballRightEdge >= paddleLeftEdge && ballLeftEdge <= paddleRightEdge)
-    // {
-    //     double relativePosition = ballPos - paddlePos;
-    //     relativePosition = constrain(relativePosition, -hitzone, hitzone);
-    //     return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
-    // }
-
-    // Second check: predicted with offset
-    if (ballRightEdgeOffset >= paddleLeftEdgeFuture && ballLeftEdgeOffset <= paddleRightEdgeFuture)
+    struct AxisMove
     {
-        double relativePosition = ballPos + possibleHitOffset - paddlePos + paddleStopSteps;
-        relativePosition = constrain(relativePosition, -hitzone, hitzone);
-        return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
+        float pos;   // steps
+        float vel;   // steps/s, signed
+        float vmax;  // steps/s, positive
+        float accel; // steps/s^2, positive
+        long target; // steps
+    };
+
+    float brakingDirection(float velocity)
+    {
+        return (velocity > 0.0f) ? -1.0f : 1.0f;
     }
 
-    // Third check: ball's target edges overlap future paddle edges
-    if (ballRightEdgeTarget >= paddleLeftEdgeFuture && ballLeftEdgeTarget <= paddleRightEdgeFuture)
+    /// @brief Advances a single stepper-like axis for at most 'seconds'.
+    /// @param move axis state to update
+    /// @param seconds time to simulate
+    /// @param done set to true when the target was reached
+    /// @return time actually simulated
+    float advanceAxis(AxisMove &move, float seconds, bool *done = nullptr)
     {
-        double relativePosition = ballTarget - paddlePos + paddleStopSteps;
-        relativePosition = constrain(relativePosition, -hitzone, hitzone);
-        return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
+        const float DT = 0.001f; // 1 ms is fine for a < 100 ms prediction window
+
+        float elapsed = 0.0f;
+
+        if (done)
+        {
+            *done = false;
+        }
+
+        if (move.vmax <= 0.0f || move.accel <= 0.0f)
+        {
+            move.vel = 0.0f;
+            return seconds;
+        }
+
+        while (elapsed < seconds)
+        {
+            float dt = seconds - elapsed;
+            if (dt > DT)
+            {
+                dt = DT;
+            }
+
+            float distance = (float)move.target - move.pos;
+            float direction = (distance > 0.0f) ? 1.0f : ((distance < 0.0f) ? -1.0f : 0.0f);
+            float stopDistance = (move.vel * move.vel) / (2.0f * move.accel);
+            float acceleration;
+
+            if (direction == 0.0f)
+            {
+                if (fabsf(move.vel) <= move.accel * dt)
+                {
+                    move.pos = (float)move.target;
+                    move.vel = 0.0f;
+                    if (done)
+                    {
+                        *done = true;
+                    }
+                    return elapsed + dt;
+                }
+
+                acceleration = brakingDirection(move.vel) * move.accel;
+            }
+            else if (move.vel * direction < 0.0f || fabsf(distance) <= stopDistance)
+            {
+                // Moving away from the target, or close enough to brake on it.
+                acceleration = brakingDirection(move.vel) * move.accel;
+            }
+            else if (fabsf(move.vel) < move.vmax)
+            {
+                acceleration = direction * move.accel;
+            }
+            else
+            {
+                acceleration = 0.0f; // cruise
+            }
+
+            move.vel += acceleration * dt;
+
+            if (move.vel > move.vmax)
+            {
+                move.vel = move.vmax;
+            }
+            else if (move.vel < -move.vmax)
+            {
+                move.vel = -move.vmax;
+            }
+
+            move.pos += move.vel * dt;
+            elapsed += dt;
+
+            if ((distance > 0.0f && move.pos >= (float)move.target) ||
+                (distance < 0.0f && move.pos <= (float)move.target))
+            {
+                move.pos = (float)move.target;
+                move.vel = 0.0f;
+                if (done)
+                {
+                    *done = true;
+                }
+                return elapsed;
+            }
+        }
+
+        return elapsed;
     }
 
-    // Final check: crossing through paddle
-    if ((ballPos < paddleLeftEdge && ballTarget > paddleRightEdgeFuture) ||
-        (ballPos > paddleRightEdge && ballTarget < paddleLeftEdgeFuture))
+    /// @brief Ball Y at the moment its X axis reaches the paddle contact line.
+    float predictBallY(Ball *ball, float tHit)
     {
-        long estimatedCrossPos = (paddleLeftEdge + paddleRightEdge + paddleStopSteps) / 2;
-        double relativePosition = estimatedCrossPos - paddlePos + paddleStopSteps;
-        relativePosition = constrain(relativePosition, -hitzone, hitzone);
-        return round(map(relativePosition, -hitzone, hitzone, MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
+        PongStepper *stepper = ball->_yStepper;
+
+        AxisMove move = {
+            (float)stepper->currentPosition(),
+            stepper->speed(),
+            stepper->maxSpeed(),
+            (float)BALL_ACCELERATION,
+            stepper->targetPosition()
+        };
+
+        while (tHit > 0.0f)
+        {
+            bool targetsWall = (move.target <= 0) ||
+                               (move.target >= (long)GAMEPLAY_AREA_Y);
+
+            // A non-wall target is the far end line, which the ball never
+            // reaches because the paddle intercepts it first.
+            if (!targetsWall)
+            {
+                advanceAxis(move, tHit);
+                break;
+            }
+
+            bool reached = false;
+            tHit -= advanceAxis(move, tHit, &reached);
+
+            if (!reached)
+            {
+                break;
+            }
+
+            // The Y stepper stops on the wall; bounce() restarts it from rest
+            // towards the other side. The reflected angle keeps |cos|, so the
+            // maximum speed stays the same.
+            move.pos = (float)move.target;
+            move.vel = 0.0f;
+            move.target = (move.target <= 0) ? (long)GAMEPLAY_AREA_Y : 0;
+        }
+
+        return move.pos;
     }
 
-    // No collision
-    return 0;
+    /// @brief Paddle Y at the moment the ball reaches the contact line.
+    float predictPaddleY(Paddle *paddle, float tHit)
+    {
+        PaddleStepper *stepper = paddle->_stepper;
+
+        AxisMove move = {
+            (float)stepper->currentPosition(),
+            stepper->speed(),
+            stepper->maxSpeed(),
+            (float)PADDLE_ACCELERATION,
+            stepper->targetPosition()
+        };
+
+        advanceAxis(move, tHit);
+        return move.pos;
+    }
+}
+
+byte Paddle::tryShoot(Ball *ball)
+{
+    float tHit = fabsf(ball->_xStepper->speed()) / (float)BALL_ACCELERATION;
+
+    if (tHit <= 0.0f)
+    {
+        return 0;
+    }
+
+    const long hitzone = PADDLE_WIDTH_HALF + BALL_WIDTH_HALF;
+
+    long ballPos = (long)round(predictBallY(ball, tHit)) -
+                   (GAMEPLAY_AREA_Y >> 1);
+    long paddlePos = (long)round(predictPaddleY(this, tHit)) -
+                     PADDLE_CENTER;
+
+    long relativePosition = ballPos - paddlePos;
+
+    if (relativePosition < -hitzone || relativePosition > hitzone)
+    {
+        return 0;
+    }
+
+    relativePosition = constrain(relativePosition,
+                                 -(long)PADDLE_WIDTH_HALF,
+                                 (long)PADDLE_WIDTH_HALF);
+
+    return round(map(relativePosition,
+                     -(long)PADDLE_WIDTH_HALF, (long)PADDLE_WIDTH_HALF,
+                     MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
 }

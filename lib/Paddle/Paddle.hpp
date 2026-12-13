@@ -8,6 +8,8 @@
 
 using CallbackFunction = void (*)(int);
 
+class Ball;
+
 class Paddle
 {
 public:
@@ -22,7 +24,7 @@ public:
     // methods
     void initializeEncoder(int A, int B);
     void initializeStepper(int step, int dir);
-    byte tryShoot(long ballPos, long ballTarget, long possibleHitOffset);
+    byte tryShoot(Ball *ball);
 
     void stop();
     void center();

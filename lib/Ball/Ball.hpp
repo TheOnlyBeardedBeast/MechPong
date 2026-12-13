@@ -78,9 +78,6 @@ public:
 
     void printInfo();
 
-    long getPossibleHitOffset();
-    long getCenterRelativeTargetPosition();
-
     PongStepper *subscriber(){
         return this->_yStepper;
     }

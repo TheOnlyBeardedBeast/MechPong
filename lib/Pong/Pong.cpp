@@ -181,6 +181,9 @@ void Pong::run()
         case GameState::BOUNCE_PROGRESS:
             this->bounceProgess();
             return;
+        case GameState::HIT_PROGRESS:
+            this->hitProgress();
+            return;
         case GameState::MATCH_END:
             this->endMatch();
             return;
@@ -362,9 +365,7 @@ void Pong::runMatch()
     {
         Player nextShooter = this->shooter == Player::Player1 ? Player::Player2 : Player::Player1;
 
-        byte shot = this->players[(int)nextShooter]->paddle->tryShoot(
-            ball->getCenterRelativePosition(), ball->getCenterRelativeTargetPosition(), ball->getPossibleHitOffset()
-        );
+        byte shot = this->players[(int)nextShooter]->paddle->tryShoot(this->ball);
 
         if (shot != 0)
         {
@@ -375,11 +376,20 @@ void Pong::runMatch()
                 shot = map(shot, MIN_ANGLE, MAX_ANGLE, MAX_ANGLE, MIN_ANGLE);
             }
 
-            float angle = (shot + (nextShooter == Player::Player1 ? 180.f : 0.0f));
-            this->ball->shootDeg(angle,false);
+            this->pendingShotAngle = shot + (nextShooter == Player::Player1 ? 180.f : 0.0f);
+
+            // Brake X onto the paddle contact line. The shot itself (and the
+            // new Y command) is applied once X is there, so the predicted
+            // contact point is the real one.
+            long contactX = this->shooter == Player::Player2
+                                ? GAMEPLAY_AREA_X - BALL_SHOOT_OFFSET
+                                : BALL_SHOOT_OFFSET;
+
+            this->ball->_xStepper->moveTo(contactX);
+
             this->shooter = nextShooter;
             this->sound->trackPlayPoly(2);
-            this->gameState = GameState::SERVE_PROGRESS;
+            this->gameState = GameState::HIT_PROGRESS;
             return;
         }
 
@@ -432,6 +442,29 @@ void Pong::runMatch()
     }
 
     return;
+}
+
+void Pong::hitProgress()
+{
+    long y = this->ball->getY();
+    long yTarget = this->ball->_yStepper->targetPosition();
+
+    // Keep the ball bouncing while X brakes onto the contact line.
+    if ((y >= GAMEPLAY_AREA_Y && yTarget >= (long)GAMEPLAY_AREA_Y) ||
+        (y <= 0 && yTarget <= 0))
+    {
+        this->ball->bounce();
+        this->sound->trackPlayPoly(1);
+    }
+
+    // Once X is at rest on the contact line, apply the shot.
+    if (this->ball->_xStepper->isRunning())
+    {
+        return;
+    }
+
+    this->ball->shootDeg(this->pendingShotAngle, false);
+    this->gameState = GameState::SERVE_PROGRESS;
 }
 
 void Pong::endMatch()
