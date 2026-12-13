@@ -1,0 +1,37 @@
+; Reference PIO program for the Wokwi stepper timer.
+;
+; The C++ code builds the same instructions with the SDK pio_encode_* helpers,
+; so pioasm is not required to build the demo.
+;
+; Command word (pushed by the CPU):
+;   bit 0      direction (0 = negative, 1 = positive)
+;   bits 31:1  delay in microseconds
+;
+; PIO clock: 125 MHz / 125 = 1 MHz, so one PIO cycle is 1 us.
+; One step period = 17 us + delay_us. The 17 us covers:
+;   5 us direction setup
+;   5 us STEP high
+;   1 us STEP low
+;   6 us IRQ + FIFO/pin/shift overhead
+;
+; The IRQ is raised immediately after STEP goes low, so the CPU can compute
+; the next interval while the PIO is still counting down. The PIO only pulls
+; the next command after the countdown, so the direction change and its 5 us
+; setup happen at the end of the current interval.
+
+.program stepper_timer
+
+.wrap_target
+    pull block              ; wait for the next command
+    out y, 1                ; y bit 0 = direction
+    out x, 31               ; x = delay in us
+    mov pins, y             ; drive DIR
+    nop [3]                 ; 5 us direction setup
+    set pins, 1             ; STEP high
+    nop [3]                 ; 5 us pulse
+    set pins, 0             ; STEP low
+    irq nowait 0            ; ask the CPU for the next command
+delay:
+    jmp x--, delay          ; count down the remaining interval
+    jmp 0                   ; fetch the next command
+.wrap

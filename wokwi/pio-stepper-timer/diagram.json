@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "author": "MechPong",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-pi-pico",
+      "id": "pico",
+      "top": 0,
+      "left": 0,
+      "attrs": { "env": "arduino-core" }
+    },
+    {
+      "type": "wokwi-logic-analyzer",
+      "id": "la",
+      "top": 0,
+      "left": 300,
+      "attrs": {
+        "channelNames": "STEP,DIR",
+        "bufferSize": "500000"
+      }
+    }
+  ],
+  "connections": [
+    ["pico:GP18", "la:D0", "green", []],
+    ["pico:GP19", "la:D1", "blue", []],
+    ["pico:GND.1", "la:GND", "black", []]
+  ]
+}
