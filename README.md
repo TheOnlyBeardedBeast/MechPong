@@ -113,12 +113,36 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
 
 - `src/main.cpp` initializes the lookup tables and creates the `Pong` game object.
   Arduino-Pico's second core is used via `setup1()` / `loop1()`.
-- Core 0's `loop()` calls `Pong::run()`, which dispatches on the current
-  `GameState` (calibration, centering, standby, serve, rally, score, align, etc.).
+- Core 0's `loop()` calls `Pong::run()`. `Pong` owns a shared `PongContext`
+  (ball, players, score, sound, and match state) and the current `PongState`.
+  Each state class — standby, calibration, centering, match init/serve/rally,
+  hit/bounce progress, align, and center-standby — advances one phase and returns
+  the next state, or `NULL` to stay put.
+- `GameState` remains the public state id; `main.cpp` uses it to skip motor
+  updates during calibration.
 - Core 1's `loop1()` continuously calls the paddle and ball stepper update
   routines, except while calibration is in progress.
-- `Pong` owns the game rules, the two `PongPlayer` instances (paddle + buttons),
-  the `ScoreBoard`, and the `WavTrigger`.
+- `Pong` owns the game context, the two `PongPlayer` instances (paddle +
+  buttons), the `ScoreBoard`, and the `WavTrigger`.
+
+Each state is a stateless singleton; match data and hardware references live in
+`PongContext`, which is passed to `enter()` and `run()`. The logical transitions
+are:
+
+| State | Responsibility | Next |
+| --- | --- | --- |
+| `StandByState` | Wait for a serve button; short press starts a match, 1 s hold calibrates | `CenterState` or `CalibrationState` |
+| `CalibrationState` | Home both paddles and the ball, then center them | `CenterState` |
+| `CenterState` | Reset the score and center the paddles and ball | `MatchInitState` |
+| `MatchInitState` | Choose the server, place the ball on that side, attach the paddles | `MatchServeState` |
+| `MatchServeState` | Wait for the shooter's button and launch the ball | `ServeProgressState` |
+| `ServeProgressState` | Wait until the ball re-enters the playfield | `MatchRunState` |
+| `MatchRunState` | Detect paddle hits, points, and wall bounces | `HitProgressState`, `BounceProgressState`, `AlignBallState`, or `AlignBallEndState` |
+| `HitProgressState` | Brake X onto the contact line and apply the return shot | `ServeProgressState` |
+| `BounceProgressState` | Wait until the ball leaves the wall | `MatchRunState` |
+| `AlignBallState` | Move the ball to the next server's side | `MatchInitState` |
+| `AlignBallEndState` | Align the ball after the match ends | `CenterStandByState` |
+| `CenterStandByState` | Center the field and return to standby | `StandByState` |
 
 ### Stepping and motion
 
@@ -151,7 +175,7 @@ paddle motion.
 | Path | Contents |
 | --- | --- |
 | `src/main.cpp` | Firmware entry point and dual-core setup |
-| `lib/Pong` | Game state machine and match rules |
+| `lib/Pong` | Game context, state interface, and per-state logic |
 | `lib/Ball` | Ball kinematics, shooting, bouncing, homing |
 | `lib/Paddle` | Paddle control, encoder reading, collision prediction |
 | `lib/PongPlayer` | Paddle + button grouping per player |
