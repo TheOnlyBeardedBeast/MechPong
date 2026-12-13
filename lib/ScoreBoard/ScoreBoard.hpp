@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <SerialPIO.h>
 
 const int numbers[] = {
     0b0111111, // 0
