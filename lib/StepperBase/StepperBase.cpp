@@ -2,7 +2,20 @@
 
 #include <Pulse.hpp>
 #include <hardware/clocks.h>
+#include <hardware/irq.h>
+#include <hardware/pio_instructions.h>
 #include <pico/stdlib.h>
+
+namespace
+{
+// The PIO runs at 1 MHz, so the command delay is in microseconds. One step
+// period is FIXED_OVERHEAD_US + delay:
+//   5 us DIR setup + 5 us STEP high + 1 us STEP low + 6 us loop/IRQ overhead.
+constexpr uint32_t FIXED_OVERHEAD_US = 17;
+constexpr uint32_t MAX_DELAY_US = 0x7FFFFFFF;
+} // namespace
+
+StepperBase *StepperBase::_irqSlots[4] = {nullptr, nullptr, nullptr, nullptr};
 
 StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
 {
@@ -32,6 +45,8 @@ StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
     _stepPio = nullptr;
     _stepSm = 0;
     _StepPioOffset = 0;
+    _lastDirection = false;
+    _moving = false;
 
     pinMode(pin1, OUTPUT);
     pinMode(pin2, OUTPUT);
@@ -45,7 +60,21 @@ void StepperBase::moveTo(long absolute)
     if (_targetPos != absolute)
     {
         _targetPos = absolute;
-        computeNewSpeed();
+
+        if (_stepPio == nullptr)
+        {
+            // No PIO configured: keep the legacy polling behaviour.
+            computeNewSpeed();
+        }
+        else if (!_moving)
+        {
+            startMove();
+        }
+
+        // While moving, the PIO already has the command for the step in
+        // flight. The next IRQ recomputes the profile against the new target,
+        // so there is one step of pipeline lag but the position stays exact.
+
         onTargetChanged(absolute);
     }
 }
@@ -57,8 +86,9 @@ void StepperBase::move(long relative)
 
 boolean StepperBase::runSpeed()
 {
-    // Dont do anything unless we actually have a step interval
-    if (!_stepInterval)
+    // CPU-timed jog only (calibration). Timed moves are stepped by the PIO IRQ
+    // and must not push extra commands here.
+    if (_stepPio == nullptr || _moving || !_stepInterval)
     {
         return false;
     }
@@ -66,16 +96,12 @@ boolean StepperBase::runSpeed()
     uint32_t time = time_us_32();
     uint32_t delta = time - _lastStepTime;
 
-    if (_futureDirection != _direction &&
-        delta >= _stepInterval - 10 &&
-        delta < _stepInterval)
-    {
-        updateDirection();
-        return false;
-    }
-
     if (delta >= _stepInterval)
     {
+        // The direction is carried by the jog command, so changing it here is
+        // enough; there is no separate DIR pin update to schedule.
+        _direction = _futureDirection;
+
         if (_direction)
         {
             // Clockwise
@@ -120,11 +146,20 @@ void StepperBase::setCurrentPosition(long position)
     _n = 0;
     _stepInterval = 0;
     _speed = 0.0f;
+    _moving = false;
 }
 
 void StepperBase::clear()
 {
     shouldClear = false;
+
+    if (_stepPio != nullptr)
+    {
+        // Force STEP low without disturbing the rest of the PIO program.
+        pio_sm_exec(_stepPio, _stepSm, pio_encode_set(pio_pins, 0));
+        return;
+    }
+
     sio_hw->gpio_clr = (1 << _pin[0]);
 }
 
@@ -206,6 +241,13 @@ void StepperBase::computeNewSpeed()
 // returns true if the motor is still running to the target position.
 boolean StepperBase::run()
 {
+    if (_stepPio != nullptr)
+    {
+        // The PIO IRQ owns timed motion. This call is only kept for API
+        // compatibility (for example, calibration busy-waits on it).
+        return _moving || _targetPos != _currentPos;
+    }
+
     if (runSpeed())
         computeNewSpeed();
     return _speed != 0.0 || distanceToGo() != 0;
@@ -275,7 +317,17 @@ float StepperBase::speed()
 void StepperBase::step(long step)
 {
     (void)(step); // Unused
-    pio_sm_put_blocking(_stepPio, _stepSm, 1);
+
+    if (_stepPio == nullptr)
+    {
+        return;
+    }
+
+    // Jog command: direction bit with a zero delay, so the PIO pulses
+    // immediately and the CPU keeps ownership of the step timing.
+    _lastDirection = _direction;
+    uint32_t directionBit = _direction ^ (_pinInverted[1] != 0);
+    pio_sm_put_blocking(_stepPio, _stepSm, directionBit);
 }
 
 void StepperBase::initStepPio(PIO pio, uint sm, uint offset)
@@ -283,21 +335,141 @@ void StepperBase::initStepPio(PIO pio, uint sm, uint offset)
     _stepPio = pio;
     _stepSm = sm;
     _StepPioOffset = offset;
-    uint8_t pinStep = _pin[0]; // assuming _pin[0] is the step pin
+    uint8_t stepPin = _pin[0];
+    uint8_t dirPin = _pin[1];
 
     // Configure and initialize state machine
-    pio_sm_config c = pulse_program_get_default_config(offset);
-    sm_config_set_set_pins(&c, pinStep, 1);
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, offset, offset + PULSE_PROGRAM_LENGTH - 1);
+    sm_config_set_set_pins(&c, stepPin, 1);
+    sm_config_set_out_pins(&c, dirPin, 1);
 
-    pio_gpio_init(pio, pinStep);
-    pio_sm_set_consecutive_pindirs(pio, sm, pinStep, 1, true);
+    pio_gpio_init(pio, stepPin);
+    pio_gpio_init(pio, dirPin);
+    pio_sm_set_consecutive_pindirs(pio, sm, stepPin, 1, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, dirPin, 1, true);
 
     // Run the PIO at 1 MHz on both RP2040 and RP2350, so one delay cycle
-    // is 1 us. Pulse.pio holds STEP high for 5 cycles (5 us).
+    // is 1 us. The pulse program holds STEP high for 5 cycles (5 us).
     sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / 1000000.0f);
 
     pio_sm_init(pio, sm, offset, &c);
     pio_sm_set_enabled(pio, sm, true);
+
+    // The PIO raises flag (0 + SM index) % 4; keep the matching dispatcher
+    // slot. SM0..SM3 map to flags 0..3.
+    _irqSlots[sm & 3] = this;
+}
+
+void StepperBase::startMove()
+{
+    if (_targetPos == _currentPos)
+    {
+        return;
+    }
+
+    _n = 0;
+    _speed = 0.0f;
+    _direction = (_targetPos > _currentPos);
+    computeNewSpeed();
+
+    // Drop any command left over from a jog step, and its IRQ flag, so it is
+    // not mistaken for the first timed step.
+    pio_sm_clear_fifos(_stepPio, _stepSm);
+    pio_interrupt_clear(_stepPio, _stepSm & 3);
+
+    _moving = true;
+    pushCommand();
+}
+
+void StepperBase::pushCommand()
+{
+    uint32_t delay = 0;
+
+    if (_stepInterval > FIXED_OVERHEAD_US)
+    {
+        delay = _stepInterval - FIXED_OVERHEAD_US;
+
+        if (delay > MAX_DELAY_US)
+        {
+            delay = MAX_DELAY_US;
+        }
+    }
+
+    _lastDirection = _futureDirection;
+    uint32_t directionBit = _futureDirection ^ (_pinInverted[1] != 0);
+    pio_sm_put_blocking(_stepPio, _stepSm, (delay << 1) | directionBit);
+}
+
+void StepperBase::onPioIrq()
+{
+    if (!_moving)
+    {
+        // Jog/calibration step: runSpeed() already counted it.
+        return;
+    }
+
+    // Every timed IRQ is one completed step, including a step that was
+    // already in flight when a new target or stop was requested.
+    _currentPos += _lastDirection ? 1 : -1;
+    _direction = _lastDirection;
+
+    if (_currentPos == _targetPos)
+    {
+        _speed = 0.0f;
+        _n = 0;
+        _stepInterval = 0;
+        stepperStepsToStop = 0;
+        _moving = false;
+        return; // Do not queue another command; the PIO blocks on pull.
+    }
+
+    computeNewSpeed();
+    pushCommand();
+}
+
+void StepperBase::pioIrqHandler()
+{
+    for (uint i = 0; i < 4; i++)
+    {
+        uint32_t flag = 1u << i;
+
+        if ((pio0->irq & flag) == 0)
+        {
+            continue;
+        }
+
+        // Clear only this flag. Writing a one-bit mask leaves the other state
+        // machines' pending flags untouched, so a step IRQ cannot be lost to
+        // the clear. The same state machine cannot raise its flag again until
+        // its next step, far outside this read/write window.
+        pio0->irq = flag;
+
+        if (_irqSlots[i] != nullptr)
+        {
+            _irqSlots[i]->onPioIrq();
+        }
+    }
+}
+
+void StepperBase::enablePioIrq()
+{
+    static bool installed = false;
+
+    if (!installed)
+    {
+        // Route all four IRQ flags to the PIO0_IRQ_0 line. The program uses
+        // `irq ... rel`, so each state machine owns one flag.
+        pio_set_irq0_source_enabled(pio0, pis_interrupt0, true);
+        pio_set_irq0_source_enabled(pio0, pis_interrupt1, true);
+        pio_set_irq0_source_enabled(pio0, pis_interrupt2, true);
+        pio_set_irq0_source_enabled(pio0, pis_interrupt3, true);
+
+        irq_set_exclusive_handler(PIO0_IRQ_0, pioIrqHandler);
+        installed = true;
+    }
+
+    irq_set_enabled(PIO0_IRQ_0, true);
 }
 
 void StepperBase::setMinPulseWidth(unsigned int minWidth)
@@ -381,6 +553,11 @@ void StepperBase::stop()
 
 bool StepperBase::isRunning()
 {
+    if (_stepPio != nullptr)
+    {
+        return _moving || _speed != 0.0f || _targetPos != _currentPos;
+    }
+
     return !(_speed == 0.0 && _targetPos == _currentPos && !shouldClear);
 }
 
@@ -395,6 +572,12 @@ void StepperBase::updateDirection()
 
 void StepperBase::writeDirectionPin()
 {
+    if (_stepPio != nullptr)
+    {
+        // The PIO drives DIR from each command word.
+        return;
+    }
+
     if (_direction ^ _pinInverted[1])
     {
         sio_hw->gpio_set = (1 << _pin[1]);

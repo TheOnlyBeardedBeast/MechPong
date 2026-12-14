@@ -5,6 +5,15 @@
 
 /// @brief Shared AccelStepper-style motion control with PIO step generation.
 ///
+/// moveTo() only changes the target. When the axis is idle it also primes the
+/// PIO with the first (direction, delay) command. From then on the PIO owns the
+/// timing: it drives DIR, pulses STEP, raises its IRQ flag, waits out the step
+/// interval and pulls the next command. The shared PIO IRQ handler advances the
+/// position, recomputes the motion profile and pushes the next command.
+///
+/// CPU-timed jogging (calibration) still uses runSpeed(); timed moves must not
+/// call it because the PIO IRQ owns those steps.
+///
 /// Derived classes may override onTargetChanged() to react to a new target
 /// position (for example, to forward it to a follower).
 class StepperBase
@@ -43,6 +52,13 @@ public:
     void setPinsInverted(bool pin1Invert, bool pin2Invert, bool pin3Invert, bool pin4Invert, bool enableInvert);
     void initStepPio(PIO pio, uint sm, uint offset);
 
+    /// @brief Install the shared PIO0 IRQ handler and enable PIO0_IRQ_0 on the
+    /// calling core.
+    ///
+    /// Call this once per program, on the core that should service the step
+    /// IRQs. In MechPong that is core 1 (setup1()).
+    static void enablePioIrq();
+
     bool isRunning();
     void updateDirection();
     void clear();
@@ -69,6 +85,22 @@ protected:
     long _currentPos = 0;
 
 private:
+    /// @brief Start a PIO-timed move from rest.
+    void startMove();
+
+    /// @brief Push the next (direction, delay) command to the PIO.
+    void pushCommand();
+
+    /// @brief Advance the position after one completed PIO step and schedule
+    /// the next step.
+    void onPioIrq();
+
+    /// @brief Shared PIO0_IRQ_0 handler; dispatches by IRQ flag.
+    static void pioIrqHandler();
+
+    /// @brief Stepper for each PIO IRQ flag (SM0 -> 0, SM1 -> 1, ...).
+    static StepperBase *_irqSlots[4];
+
     uint8_t _pin[2];
     uint8_t _pinInverted[2];
 
@@ -93,4 +125,10 @@ private:
     PIO _stepPio = nullptr;
     uint _stepSm = 0;
     uint _StepPioOffset = 0;
+
+    /// @brief Direction encoded in the last command pushed to the PIO.
+    bool _lastDirection = false;
+
+    /// @brief True while the PIO IRQ owns the step timing for a timed move.
+    volatile bool _moving = false;
 };

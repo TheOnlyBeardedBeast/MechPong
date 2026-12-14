@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Pong.hpp>
+#include <StepperBase.hpp>
 #include <TrigTables.hpp>
 
 Pong *game;
@@ -21,11 +22,15 @@ void setup() {
 }
 
 void setup1()
-{ 
+{
   while (!initialized)
   {
   }
-  
+
+  // The step timing IRQ is serviced by this core, keeping the game loop on
+  // core 0 free of stepper interrupts.
+  StepperBase::enablePioIrq();
+
   sleep_ms(2000);
 }
 
@@ -37,9 +42,9 @@ void loop() {
 void loop1() {
   if(game->gameState != GameState::CALIBRATION)
   {
+    // Stepping is driven by the PIO IRQ; only the encoder targets need to be
+    // forwarded to the paddle steppers here.
     Paddle::update();
-    Paddle::run();
-    game->ball->run();
   }
   sleep_us(1);
 }

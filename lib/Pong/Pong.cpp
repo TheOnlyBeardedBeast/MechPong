@@ -16,7 +16,7 @@ Pong::Pong()
     WavTrigger *sound = new WavTrigger();
     sound->start();
 
-    uint stepOffset = pio_add_program(pio0, &pulse_program);
+    uint stepOffset = (uint)pio_add_program(pio0, pulseProgram());
 
     this->ball = new Ball();
     this->ball->init(18, 19, 21, 20);

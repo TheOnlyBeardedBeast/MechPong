@@ -1,9 +1,28 @@
 .program pulse
-; clkdiv 125 at 125 MHz = 1 MHz, so one delay cycle is 1 us.
-; STEP is high for 5 cycles (5 us) and low for 1 cycle.
-; Wait for trigger (any value pushed to TX FIFO)
+; STEP/DIR pulse with a PIO-timed step interval.
+;
+; The PIO runs at 1 MHz (1 cycle = 1 us). Each command word is:
+;   bit 0      direction (already inverted by the CPU if needed)
+;   bits 31:1  delay in microseconds
+;
+; The program drives DIR, pulses STEP high for 5 us, raises the
+; state-machine-relative IRQ flag (SM0 -> flag 0, SM1 -> flag 1, ...), waits
+; out the remaining interval, then pulls the next command. The IRQ fires
+; before the countdown so the CPU has the whole interval to compute and push
+; the next command.
+;
+; Pulse.cpp encodes the same instructions at runtime with the pico-sdk
+; helpers, so this file is documentation and is not assembled by PlatformIO.
 loop:
-    pull block        ; wait for new trigger value
-    set pins, 1 [4]   ; pin HIGH for 5 us
-    set pins, 0       ; pin LOW
-    jmp loop          ; wait again
+    pull block          ; wait for (direction, delay)
+    out y, 1            ; y = direction
+    out x, 31           ; x = delay
+    mov pins, y         ; drive DIR
+    nop [3]             ; 5 us direction setup
+    set pins, 1         ; STEP high
+    nop [3]             ; 5 us pulse
+    set pins, 0         ; STEP low
+    irq nowait 0 rel    ; one IRQ per step, flag = SM index
+delay:
+    jmp x--, delay      ; count down the rest of the step period
+    jmp loop            ; fetch the next command
