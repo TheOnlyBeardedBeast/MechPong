@@ -235,6 +235,14 @@ static void draw_frame(void)
     int paddle2_y = map_centered_y(state.axes[AXIS_PADDLE2].position -
                                    PADDLE_CENTER);
 
+    // Nothing moved on screen; avoid clearing/redrawing the framebuffer.
+    if (frame_drawn &&
+        ball_x == last_ball_x && ball_y == last_ball_y &&
+        paddle1_y == last_paddle1_y && paddle2_y == last_paddle2_y)
+    {
+        return;
+    }
+
     if (frame_drawn)
     {
         fill_rect(last_ball_x - ball_half, last_ball_y - ball_half,

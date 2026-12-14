@@ -98,3 +98,6 @@ machine geometry changes.
   module is simulated.
 - If the custom chip WASM is missing, the simulator will not start; rebuild it
   with the command above.
+- The simulation game loop polls every 5 ms; stepping is still driven by the
+  PIO IRQs. Wokwi's CPU indicator is dominated by the RP2040 emulator itself —
+  a high reading does not mean the real Pico firmware is overloaded.
