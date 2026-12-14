@@ -16,21 +16,43 @@ public:
         return GameState::MATCH_SERVE;
     }
 
+    void enter(PongContext &ctx) override
+    {
+        (void)ctx;
+        _enteredAtMs = millis();
+    }
+
     PongState *run(PongContext &ctx) override;
+
+private:
+    uint32_t _enteredAtMs = 0;
 };
 
 PongState *MatchServeState::run(PongContext &ctx)
 {
-    if (!ctx.players[ctx.shooter]->shootButtonR->isClicked())
+    const bool aiServing = ctx.isAiControlled(ctx.shooter);
+
+    if (aiServing)
+    {
+        if (millis() - _enteredAtMs < AI_SERVE_DELAY_MS)
+        {
+            return NULL;
+        }
+    }
+    else if (!ctx.players[ctx.shooter]->shootButtonR->isClicked())
     {
         return NULL;
     }
 
     Paddle::instances[(int)ctx.shooter]->unsubScribe();
 
+    float paddleSpeed = aiServing
+                            ? 0.0f
+                            : ctx.players[ctx.shooter]->paddle->_stepper->speed();
+
     float modifier = ctx.shooter == Player::Player1
-                         ? (float)map(ctx.players[ctx.shooter]->paddle->_stepper->speed(), -PADDLE_MAX_SPEED, PADDLE_MAX_SPEED, MIN_ANGLE_MUL, MAX_ANGLE_MUL)
-                         : (float)map(ctx.players[ctx.shooter]->paddle->_stepper->speed(), -PADDLE_MAX_SPEED, PADDLE_MAX_SPEED, MAX_ANGLE_MUL, MIN_ANGLE_MUL);
+                         ? (float)map(paddleSpeed, -PADDLE_MAX_SPEED, PADDLE_MAX_SPEED, MIN_ANGLE_MUL, MAX_ANGLE_MUL)
+                         : (float)map(paddleSpeed, -PADDLE_MAX_SPEED, PADDLE_MAX_SPEED, MAX_ANGLE_MUL, MIN_ANGLE_MUL);
 
     float angle = ((modifier * 5.f) + (ctx.shooter == Player::Player1 ? 180.f : 0.0f));
 

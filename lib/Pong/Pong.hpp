@@ -13,6 +13,7 @@ public:
 
     Pong();
     void run();
+    bool isAiControlled(int side) const;
 
 private:
     PongContext ctx;

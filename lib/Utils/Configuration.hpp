@@ -13,6 +13,17 @@
 // 6-----1.5875m/s - 3,175step/s
 const uint8_t MICRO_STEP = 2;
 
+// Standby button hold durations.
+constexpr uint16_t CALIBRATION_HOLD_MS = 1000;
+constexpr uint16_t AI_HOLD_MS = 3000;
+
+// AI opponent tuning.
+// AI_SKILL (0..100) controls how responsive and accurate the AI is: higher
+// values poll the ball more often and follow more of the predicted intercept;
+// lower values also add a larger aiming error. 100 is a perfect predictive AI.
+constexpr uint8_t AI_SKILL = 75;
+constexpr uint16_t AI_SERVE_DELAY_MS = 1000;
+
 constexpr uint16_t SPEED_BASE = 1000 * MICRO_STEP;
 constexpr bool SPEED_SCALING = true;
 constexpr uint16_t MAX_SPEED = SPEED_BASE + 750 * MICRO_STEP;

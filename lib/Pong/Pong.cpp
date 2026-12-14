@@ -59,8 +59,18 @@ Pong::Pong()
     this->state->enter(this->ctx);
 }
 
+bool Pong::isAiControlled(int side) const
+{
+    return this->ctx.isAiControlled(side);
+}
+
 void Pong::run()
 {
+    if (this->ctx.hasAi())
+    {
+        this->ctx.ai.update(this->ctx, this->gameState);
+    }
+
     PongState *next = this->state->run(this->ctx);
 
     if (next == NULL || next == this->state)

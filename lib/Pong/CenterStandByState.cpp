@@ -31,6 +31,7 @@ public:
             return NULL;
         }
 
+        ctx.setTwoPlayer();
         return &standByState();
     }
 };
