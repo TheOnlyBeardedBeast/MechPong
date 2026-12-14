@@ -133,6 +133,8 @@ void Ball::shootDeg(uint16_t degrees, bool isBounce)
 
 void Ball::shootAngle(float angleRadians, bool isBounce)
 {
+    (void)angleRadians; // The angle is kept in lastAngle as an integer degree.
+
     Point ballPos = this->getPosition();
 
     // if(this->lastAngle == 90){
@@ -189,8 +191,11 @@ uint16_t Ball::inverseAngle(int16_t angle)
 
 void Ball::resetSpeeds()
 {
-    this->_xStepper->setMaxSpeed(MAX_SPEED);
-    this->_yStepper->setMaxSpeed(MAX_SPEED);
+    // Apply the current game speed to both axes. This also replaces a zero
+    // component speed left by a horizontal/vertical shot, and restores the
+    // slow START_SPEED after resetGameSpeed() has reset a goal.
+    this->_xStepper->setMaxSpeed(this->_maxSpeed);
+    this->_yStepper->setMaxSpeed(this->_maxSpeed);
 }
 
 void Ball::run()
@@ -246,21 +251,26 @@ Ball::~Ball()
 
 void Ball::increaseSpeed()
 {
-    if(_maxSpeed == MAX_SPEED)
+    if (!SPEED_SCALING)
     {
+        return;
+    }
+
+    if (_maxSpeed >= MAX_SPEED)
+    {
+        _maxSpeed = MAX_SPEED;
         return;
     }
 
     this->_maxSpeed += SPEED_UPDATE;
+
+    if (this->_maxSpeed > MAX_SPEED)
+    {
+        this->_maxSpeed = MAX_SPEED;
+    }
 }
 
 void Ball::resetGameSpeed()
 {
-    if(SPEED_SCALING)
-    {
-        this->_maxSpeed = START_SPEED;
-        return;
-    }
-
-    this->_maxSpeed = MAX_SPEED;
+    this->_maxSpeed = SPEED_SCALING ? START_SPEED : MAX_SPEED;
 }

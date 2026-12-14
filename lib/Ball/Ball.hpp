@@ -96,5 +96,5 @@ private:
 
     int dx;
     int dy;
-    int _maxSpeed = START_SPEED;
+    int _maxSpeed = SPEED_SCALING ? START_SPEED : MAX_SPEED;
 };

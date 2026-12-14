@@ -67,6 +67,8 @@ PongState *MatchRunState::run(PongContext &ctx)
 
         Paddle::quickStop();
 
+        // A point resets the speed ramp for the next serve.
+        ctx.ball->resetGameSpeed();
         ctx.ball->resetSpeeds();
 
         if (ctx.score.checkForWinner())

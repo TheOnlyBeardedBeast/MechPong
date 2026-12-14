@@ -35,9 +35,11 @@ loop, motion control, collision prediction, scoring, and sound.
   by where the ball hits the paddle.
 - The first player to reach **5 points** wins. The machine then re-centers the
   playfield and returns to standby.
-- Ball speed is constant by default. Set `SPEED_SCALING` to `true` in
-  `lib/Utils/Configuration.hpp` to enable the Atari-style speed ramp, where the
-  ball starts slower and speeds up after every successful paddle hit.
+- Ball speed uses the Atari-style ramp controlled by `SPEED_SCALING` in
+  `lib/Utils/Configuration.hpp`: each serve starts at `START_SPEED`, every
+  successful paddle hit adds `SPEED_UPDATE` up to `MAX_SPEED`, and a point
+  resets it to `START_SPEED`. Set `SPEED_SCALING` to `false` for constant
+  speed.
 
 ## Hardware
 
