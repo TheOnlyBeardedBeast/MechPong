@@ -57,10 +57,17 @@ wokwi-cli chip compile chips/mechpong-display.chip.c -o chips/mechpong-display.c
 | `autoSw` | Slide left = auto-play, right = manual paddles/buttons |
 | `homeX`, `homeY`, `homeP1`, `homeP2` | Simulated limit switches; also feed the display chip's home inputs |
 
-With the auto switch in the left position the simulation starts a match by
-itself, serves, and moves both paddles to follow the ball, producing a rally
-without any input. Slide the switch right to drive the paddles with the rotary
-encoders and start/serve with the buttons.
+With the auto switch in the left position the simulation starts a two-player
+match by itself, serves, and moves both paddles to follow the ball, producing a
+rally without any input. Slide the switch right to drive the paddles with the
+rotary encoders and start/serve with the buttons.
+
+Button holds follow the real machine: a short press starts a two-player match,
+holding for 1–3 seconds runs calibration, and holding for at least 3 seconds
+starts a match against the AI on the opposite paddle. In AI mode the auto-play
+helper leaves the AI paddle to the production `PongAi` controller; the human
+paddle can still be driven by its encoder (with the auto switch right) or by the
+auto-play helper (with the switch left).
 
 The home buttons are meant for the calibration sequence (hold a serve button
 for at least one second). Pressing one during a match resets the display chip's
@@ -101,3 +108,5 @@ machine geometry changes.
 - The simulation game loop polls every 5 ms; stepping is still driven by the
   PIO IRQs. Wokwi's CPU indicator is dominated by the RP2040 emulator itself —
   a high reading does not mean the real Pico firmware is overloaded.
+- AI mode can be tuned with `AI_SKILL` in `lib/Utils/Configuration.hpp`; higher
+  values make the AI more responsive and accurate.

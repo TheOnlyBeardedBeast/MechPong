@@ -21,14 +21,21 @@ loop, motion control, collision prediction, scoring, and sound.
   acceleration and paddle motion.
 - **Atari-style gameplay** — the return angle depends on where the ball strikes
   the paddle, and the serve angle depends on paddle speed at launch.
+- **AI opponent** — hold a serve button for at least three seconds in standby to
+  play against a predictive AI on the opposite paddle.
 - **Sound** — a Robertsonics WAV Trigger board plays effects over UART.
 - **Scoreboard support** — serial 7-segment display support exists in
   `lib/ScoreBoard` (currently disabled; see [Notes](#notes)).
 
 ## Gameplay
 
-- From standby, press either player's serve button to start a match.
-- Hold a serve button for at least one second to run calibration.
+- From standby, press either player's serve button briefly (< 1 s) to start a
+  two-player match.
+- Hold a serve button for 1 s up to 3 s to run calibration.
+- Hold a serve button for at least 3 s to start a match against an AI opponent.
+  The player whose button was held keeps their paddle; the AI controls the other
+  paddle. If the AI is selected to serve, it launches automatically after a short
+  delay.
 - During the serve state, press the shooter's button to launch the ball. The
   paddle's velocity at that moment biases the serve angle.
 - The ball bounces off the top and bottom walls; the return angle is determined
@@ -42,6 +49,12 @@ loop, motion control, collision prediction, scoring, and sound.
   speed (`SPEED_BASE`) keeps the slowest serve usable. The counter stops at 12,
   and a point resets it to 0. Set `SPEED_SCALING` to `false` for constant
   speed.
+- The AI predicts where the ball will meet its paddle, including wall bounces,
+  and moves the paddle there. `AI_SKILL` (0–100) in
+  `lib/Utils/Configuration.hpp` controls how responsive and accurate it is:
+  higher values poll faster, use more of the predicted intercept and aim with
+  less error. The match mode lasts until the game returns to standby or
+  calibration starts.
 
 ## Hardware
 
@@ -127,6 +140,10 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
 - Core 1's `loop1()` forwards encoder targets to the paddle steppers and
   services the PIO step IRQs (one per executed step); there is no stepper
   polling loop.
+- In AI mode, `PongAi` writes the AI paddle's target from core 0 each game loop.
+  It shares the collision predictor's stepper model (`MotionPredict`) to
+  estimate the ball's Y position at its contact line, then lets the normal
+  `Paddle::update()` / stepper path move the paddle.
 - `Pong` owns the game context, the two `PongPlayer` instances (paddle +
   buttons), the `ScoreBoard`, and the `WavTrigger`.
 
@@ -189,7 +206,7 @@ paddle motion.
 | Path | Contents |
 | --- | --- |
 | `src/main.cpp` | Firmware entry point and dual-core setup |
-| `lib/Pong` | Game context, state interface, and per-state logic |
+| `lib/Pong` | Game context, state interface, per-state logic, and AI paddle controller |
 | `lib/Ball` | Ball kinematics, shooting, bouncing, homing |
 | `lib/Paddle` | Paddle control, encoder reading, collision prediction |
 | `lib/PongPlayer` | Paddle + button grouping per player |
@@ -245,7 +262,7 @@ Two Wokwi projects live under `wokwi/`:
 ## Calibration
 
 On startup the machine waits in standby. Hold either serve button for at least
-one second to calibrate:
+one second (and release before three seconds) to calibrate:
 
 1. Both paddles retract until their home limit switches trigger.
 2. The ball carriage homes X and Y against its limit switches.

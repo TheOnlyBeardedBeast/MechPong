@@ -140,8 +140,14 @@ void autoPaddles()
                             0L,
                             (long)PADDLE_LIMIT);
 
-    Paddle::instances[0]->futureTarget = target;
-    Paddle::instances[1]->futureTarget = target;
+    for (int i = 0; i < 2; i++)
+    {
+        // Let the production AI drive its own paddle.
+        if (!game->isAiControlled(i))
+        {
+            Paddle::instances[i]->futureTarget = target;
+        }
+    }
 }
 } // namespace
 
