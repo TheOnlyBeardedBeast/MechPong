@@ -1,0 +1,8 @@
+[wokwi]
+version = 1
+firmware = ".pio/build/pico/firmware.uf2"
+elf = ".pio/build/pico/firmware.elf"
+
+[[chip]]
+name = "mechpong-display"
+binary = "chips/mechpong-display.chip.wasm"

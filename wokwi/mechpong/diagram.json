@@ -1,0 +1,339 @@
+{
+  "version": 1,
+  "author": "MechPong",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-pi-pico",
+      "id": "pico",
+      "top": 0,
+      "left": 0,
+      "attrs": {
+        "env": "arduino-core"
+      }
+    },
+    {
+      "type": "chip-mechpong-display",
+      "id": "display",
+      "top": 500,
+      "left": 500,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnP1",
+      "top": 760,
+      "left": 0,
+      "attrs": {
+        "color": "blue",
+        "label": "P1 serve"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnP2",
+      "top": 830,
+      "left": 0,
+      "attrs": {
+        "color": "red",
+        "label": "P2 serve"
+      }
+    },
+    {
+      "type": "wokwi-ky-040",
+      "id": "enc1",
+      "top": 900,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-ky-040",
+      "id": "enc2",
+      "top": 1080,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "autoSw",
+      "top": 1260,
+      "left": 0,
+      "attrs": {
+        "value": "",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "homeX",
+      "top": 760,
+      "left": 340,
+      "attrs": {
+        "color": "green",
+        "label": "X home"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "homeY",
+      "top": 830,
+      "left": 340,
+      "attrs": {
+        "color": "green",
+        "label": "Y home"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "homeP1",
+      "top": 900,
+      "left": 340,
+      "attrs": {
+        "color": "green",
+        "label": "P1 home"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "homeP2",
+      "top": 970,
+      "left": 340,
+      "attrs": {
+        "color": "green",
+        "label": "P2 home"
+      }
+    },
+    {
+      "type": "wokwi-gnd",
+      "id": "gnd",
+      "top": 1060,
+      "left": 340,
+      "attrs": {}
+    }
+  ],
+  "connections": [
+    [
+      "gnd:GND",
+      "pico:GND.1",
+      "black",
+      []
+    ],
+    [
+      "display:VCC",
+      "pico:3V3",
+      "red",
+      []
+    ],
+    [
+      "display:GND",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "pico:GP18",
+      "display:BALL_X_STEP",
+      "green",
+      []
+    ],
+    [
+      "pico:GP19",
+      "display:BALL_X_DIR",
+      "blue",
+      []
+    ],
+    [
+      "pico:GP21",
+      "display:BALL_Y_STEP",
+      "green",
+      []
+    ],
+    [
+      "pico:GP20",
+      "display:BALL_Y_DIR",
+      "blue",
+      []
+    ],
+    [
+      "pico:GP4",
+      "display:PADDLE1_STEP",
+      "green",
+      []
+    ],
+    [
+      "pico:GP5",
+      "display:PADDLE1_DIR",
+      "blue",
+      []
+    ],
+    [
+      "pico:GP10",
+      "display:PADDLE2_STEP",
+      "green",
+      []
+    ],
+    [
+      "pico:GP11",
+      "display:PADDLE2_DIR",
+      "blue",
+      []
+    ],
+    [
+      "btnP1:2.l",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "btnP1:1.r",
+      "pico:GP2",
+      "blue",
+      []
+    ],
+    [
+      "btnP2:2.l",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "btnP2:1.r",
+      "pico:GP13",
+      "red",
+      []
+    ],
+    [
+      "enc1:VCC",
+      "pico:3V3",
+      "red",
+      []
+    ],
+    [
+      "enc1:GND",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "enc1:CLK",
+      "pico:GP1",
+      "green",
+      []
+    ],
+    [
+      "enc1:DT",
+      "pico:GP0",
+      "blue",
+      []
+    ],
+    [
+      "enc2:VCC",
+      "pico:3V3",
+      "red",
+      []
+    ],
+    [
+      "enc2:GND",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "enc2:CLK",
+      "pico:GP14",
+      "green",
+      []
+    ],
+    [
+      "enc2:DT",
+      "pico:GP15",
+      "blue",
+      []
+    ],
+    [
+      "autoSw:1",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "autoSw:2",
+      "pico:GP6",
+      "orange",
+      []
+    ],
+    [
+      "homeX:2.l",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "homeX:1.r",
+      "pico:GP26",
+      "green",
+      []
+    ],
+    [
+      "pico:GP26",
+      "display:BALL_X_HOME",
+      "green",
+      []
+    ],
+    [
+      "homeY:2.l",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "homeY:1.r",
+      "pico:GP22",
+      "green",
+      []
+    ],
+    [
+      "pico:GP22",
+      "display:BALL_Y_HOME",
+      "green",
+      []
+    ],
+    [
+      "homeP1:2.l",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "homeP1:1.r",
+      "pico:GP3",
+      "green",
+      []
+    ],
+    [
+      "pico:GP3",
+      "display:PADDLE1_HOME",
+      "green",
+      []
+    ],
+    [
+      "homeP2:2.l",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "homeP2:1.r",
+      "pico:GP12",
+      "green",
+      []
+    ],
+    [
+      "pico:GP12",
+      "display:PADDLE2_HOME",
+      "green",
+      []
+    ]
+  ],
+  "dependencies": {}
+}

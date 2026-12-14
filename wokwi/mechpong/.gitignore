@@ -1,0 +1,5 @@
+.pio/
+*.vcd
+
+# The chip WASM is a build artifact. See README.md for the build command.
+chips/*.wasm

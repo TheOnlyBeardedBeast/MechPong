@@ -1,0 +1,24 @@
+{
+  "name": "MechPong Playfield",
+  "author": "Chronos",
+  "pins": [
+    "BALL_X_STEP",
+    "BALL_X_DIR",
+    "BALL_Y_STEP",
+    "BALL_Y_DIR",
+    "PADDLE1_STEP",
+    "PADDLE1_DIR",
+    "PADDLE2_STEP",
+    "PADDLE2_DIR",
+    "BALL_X_HOME",
+    "BALL_Y_HOME",
+    "PADDLE1_HOME",
+    "PADDLE2_HOME",
+    "VCC",
+    "GND"
+  ],
+  "display": {
+    "width": 320,
+    "height": 200
+  }
+}
