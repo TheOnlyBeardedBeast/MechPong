@@ -35,10 +35,12 @@ loop, motion control, collision prediction, scoring, and sound.
   by where the ball hits the paddle.
 - The first player to reach **5 points** wins. The machine then re-centers the
   playfield and returns to standby.
-- Ball speed uses the Atari-style ramp controlled by `SPEED_SCALING` in
-  `lib/Utils/Configuration.hpp`: each serve starts at `START_SPEED`, every
-  successful paddle hit adds `SPEED_UPDATE` up to `MAX_SPEED`, and a point
-  resets it to `START_SPEED`. Set `SPEED_SCALING` to `false` for constant
+- Ball speed follows the Atari-style hit counter controlled by
+  `SPEED_SCALING` in `lib/Utils/Configuration.hpp`: each successful paddle hit
+  advances a 4-bit counter, and the speed steps non-linearly through
+  `SPEED_LEVELS` for counter ranges 0–3, 4–7, 8–11, and 12+ (maximum). A base
+  speed (`SPEED_BASE`) keeps the slowest serve usable. The counter stops at 12,
+  and a point resets it to 0. Set `SPEED_SCALING` to `false` for constant
   speed.
 
 ## Hardware

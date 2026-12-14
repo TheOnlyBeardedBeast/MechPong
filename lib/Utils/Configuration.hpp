@@ -13,14 +13,28 @@
 // 6-----1.5875m/s - 3,175step/s
 const uint8_t MICRO_STEP = 2;
 
-// Start each serve at START_SPEED, add SPEED_UPDATE on every successful
-// paddle hit up to MAX_SPEED, and reset to START_SPEED when a point is scored.
+constexpr uint16_t SPEED_BASE = 1000 * MICRO_STEP;
 constexpr bool SPEED_SCALING = true;
-constexpr uint16_t MAX_SPEED = 1750 * MICRO_STEP;
-constexpr uint16_t START_SPEED_DIFF = 250 * MICRO_STEP;
-constexpr uint16_t START_SPEED = MAX_SPEED - START_SPEED_DIFF;
-constexpr uint16_t SPEED_UPDATE_COUNT = 10;
-constexpr uint16_t SPEED_UPDATE = START_SPEED_DIFF / SPEED_UPDATE_COUNT;
+constexpr uint16_t MAX_SPEED = SPEED_BASE + 750 * MICRO_STEP;
+
+// Atari-style 4-bit hit counter. Every successful paddle hit advances the
+// counter, which stops at 12 (the top speed) and is cleared when a point is
+// scored or before a serve. The four speed ranges are deliberately non-linear.
+//
+// SPEED_BASE is a floor added to the scaling so the serve does not crawl; the
+// non-linear offsets above it bring the top level to MAX_SPEED.
+constexpr uint8_t SPEED_COUNTER_MAX = 12;
+
+
+constexpr uint16_t SPEED_LEVELS[] = {
+    SPEED_BASE,                    // hits 0-3
+    SPEED_BASE + 200 * MICRO_STEP, // hits 4-7
+    SPEED_BASE + 450 * MICRO_STEP, // hits 8-11
+    MAX_SPEED,                     // hits 12+
+};
+constexpr uint8_t SPEED_LEVEL_COUNT =
+    (uint8_t)(sizeof(SPEED_LEVELS) / sizeof(SPEED_LEVELS[0]));
+constexpr uint16_t START_SPEED = SPEED_LEVELS[0];
 
 constexpr uint32_t BALL_ACCELERATION = 20000 * MICRO_STEP;
 constexpr uint32_t PADDLE_ACCELERATION = 20000 * MICRO_STEP;

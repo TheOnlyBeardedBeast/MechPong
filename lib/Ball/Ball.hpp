@@ -97,4 +97,6 @@ private:
     int dx;
     int dy;
     int _maxSpeed = SPEED_SCALING ? START_SPEED : MAX_SPEED;
+    // Atari-style 4-bit hit counter; stops at SPEED_COUNTER_MAX.
+    uint8_t _speedCounter = 0;
 };

@@ -15,6 +15,20 @@ int mapAngleToSpeedY(int angle, int spped = MAX_SPEED)
     return static_cast<int>((abs(fastCos(angle))) * spped);
 }
 
+// Atari-style 4-bit hit counter decoding: 0-3, 4-7, 8-11 and 12+ select the
+// four speed levels.
+static uint16_t speedForCounter(uint8_t counter)
+{
+    uint8_t level = counter / 4;
+
+    if (level >= SPEED_LEVEL_COUNT)
+    {
+        level = SPEED_LEVEL_COUNT - 1;
+    }
+
+    return SPEED_LEVELS[level];
+}
+
 void Ball::init(size_t stepX, size_t dirX, size_t stepY, size_t dirY)
 {
     // pinMode(stepX, OUTPUT);
@@ -256,21 +270,18 @@ void Ball::increaseSpeed()
         return;
     }
 
-    if (_maxSpeed >= MAX_SPEED)
+    // Advance the Atari-style 4-bit hit counter, stopping at 12 so the top
+    // speed level cannot be exceeded.
+    if (_speedCounter < SPEED_COUNTER_MAX)
     {
-        _maxSpeed = MAX_SPEED;
-        return;
+        _speedCounter++;
     }
 
-    this->_maxSpeed += SPEED_UPDATE;
-
-    if (this->_maxSpeed > MAX_SPEED)
-    {
-        this->_maxSpeed = MAX_SPEED;
-    }
+    this->_maxSpeed = speedForCounter(_speedCounter);
 }
 
 void Ball::resetGameSpeed()
 {
+    _speedCounter = 0;
     this->_maxSpeed = SPEED_SCALING ? START_SPEED : MAX_SPEED;
 }
