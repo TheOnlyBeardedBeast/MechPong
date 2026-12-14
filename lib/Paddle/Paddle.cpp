@@ -1,6 +1,7 @@
 #include "Paddle.hpp"
 #include <Configuration.hpp>
 #include <Ball.hpp>
+#include <MotionPredict.hpp>
 #include "sign.hpp"
 
 Paddle *Paddle::instances[2];
@@ -403,179 +404,6 @@ void Paddle::resetAcceleration()
 // with the same acceleration/cruise/deceleration shape the steppers use.
 // ---------------------------------------------------------------------------
 
-namespace
-{
-    struct AxisMove
-    {
-        float pos;   // steps
-        float vel;   // steps/s, signed
-        float vmax;  // steps/s, positive
-        float accel; // steps/s^2, positive
-        long target; // steps
-    };
-
-    float brakingDirection(float velocity)
-    {
-        return (velocity > 0.0f) ? -1.0f : 1.0f;
-    }
-
-    /// @brief Advances a single stepper-like axis for at most 'seconds'.
-    /// @param move axis state to update
-    /// @param seconds time to simulate
-    /// @param done set to true when the target was reached
-    /// @return time actually simulated
-    float advanceAxis(AxisMove &move, float seconds, bool *done = nullptr)
-    {
-        const float DT = 0.001f; // 1 ms is fine for a < 100 ms prediction window
-
-        float elapsed = 0.0f;
-
-        if (done)
-        {
-            *done = false;
-        }
-
-        if (move.vmax <= 0.0f || move.accel <= 0.0f)
-        {
-            move.vel = 0.0f;
-            return seconds;
-        }
-
-        while (elapsed < seconds)
-        {
-            float dt = seconds - elapsed;
-            if (dt > DT)
-            {
-                dt = DT;
-            }
-
-            float distance = (float)move.target - move.pos;
-            float direction = (distance > 0.0f) ? 1.0f : ((distance < 0.0f) ? -1.0f : 0.0f);
-            float stopDistance = (move.vel * move.vel) / (2.0f * move.accel);
-            float acceleration;
-
-            if (direction == 0.0f)
-            {
-                if (fabsf(move.vel) <= move.accel * dt)
-                {
-                    move.pos = (float)move.target;
-                    move.vel = 0.0f;
-                    if (done)
-                    {
-                        *done = true;
-                    }
-                    return elapsed + dt;
-                }
-
-                acceleration = brakingDirection(move.vel) * move.accel;
-            }
-            else if (move.vel * direction < 0.0f || fabsf(distance) <= stopDistance)
-            {
-                // Moving away from the target, or close enough to brake on it.
-                acceleration = brakingDirection(move.vel) * move.accel;
-            }
-            else if (fabsf(move.vel) < move.vmax)
-            {
-                acceleration = direction * move.accel;
-            }
-            else
-            {
-                acceleration = 0.0f; // cruise
-            }
-
-            move.vel += acceleration * dt;
-
-            if (move.vel > move.vmax)
-            {
-                move.vel = move.vmax;
-            }
-            else if (move.vel < -move.vmax)
-            {
-                move.vel = -move.vmax;
-            }
-
-            move.pos += move.vel * dt;
-            elapsed += dt;
-
-            if ((distance > 0.0f && move.pos >= (float)move.target) ||
-                (distance < 0.0f && move.pos <= (float)move.target))
-            {
-                move.pos = (float)move.target;
-                move.vel = 0.0f;
-                if (done)
-                {
-                    *done = true;
-                }
-                return elapsed;
-            }
-        }
-
-        return elapsed;
-    }
-
-    /// @brief Ball Y at the moment its X axis reaches the paddle contact line.
-    float predictBallY(Ball *ball, float tHit)
-    {
-        PongStepper *stepper = ball->_yStepper;
-
-        AxisMove move = {
-            (float)stepper->currentPosition(),
-            stepper->speed(),
-            stepper->maxSpeed(),
-            (float)BALL_ACCELERATION,
-            stepper->targetPosition()
-        };
-
-        while (tHit > 0.0f)
-        {
-            bool targetsWall = (move.target <= 0) ||
-                               (move.target >= (long)GAMEPLAY_AREA_Y);
-
-            // A non-wall target is the far end line, which the ball never
-            // reaches because the paddle intercepts it first.
-            if (!targetsWall)
-            {
-                advanceAxis(move, tHit);
-                break;
-            }
-
-            bool reached = false;
-            tHit -= advanceAxis(move, tHit, &reached);
-
-            if (!reached)
-            {
-                break;
-            }
-
-            // The Y stepper stops on the wall; bounce() restarts it from rest
-            // towards the other side. The reflected angle keeps |cos|, so the
-            // maximum speed stays the same.
-            move.pos = (float)move.target;
-            move.vel = 0.0f;
-            move.target = (move.target <= 0) ? (long)GAMEPLAY_AREA_Y : 0;
-        }
-
-        return move.pos;
-    }
-
-    /// @brief Paddle Y at the moment the ball reaches the contact line.
-    float predictPaddleY(Paddle *paddle, float tHit)
-    {
-        PaddleStepper *stepper = paddle->_stepper;
-
-        AxisMove move = {
-            (float)stepper->currentPosition(),
-            stepper->speed(),
-            stepper->maxSpeed(),
-            (float)PADDLE_ACCELERATION,
-            stepper->targetPosition()
-        };
-
-        advanceAxis(move, tHit);
-        return move.pos;
-    }
-}
-
 byte Paddle::tryShoot(Ball *ball)
 {
     float tHit = fabsf(ball->_xStepper->speed()) / (float)BALL_ACCELERATION;
@@ -587,9 +415,9 @@ byte Paddle::tryShoot(Ball *ball)
 
     const long hitzone = PADDLE_WIDTH_HALF + BALL_WIDTH_HALF;
 
-    long ballPos = (long)round(predictBallY(ball, tHit)) -
+    long ballPos = (long)round(MotionPredict::predictBallY(ball, tHit)) -
                    (GAMEPLAY_AREA_Y >> 1);
-    long paddlePos = (long)round(predictPaddleY(this, tHit)) -
+    long paddlePos = (long)round(MotionPredict::predictPaddleY(this, tHit)) -
                      PADDLE_CENTER;
 
     long relativePosition = ballPos - paddlePos;
