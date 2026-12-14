@@ -262,7 +262,17 @@ void StepperBase::setMaxSpeed(float speed)
     if (_maxSpeed != speed)
     {
         _maxSpeed = speed;
-        _cmin = 1000000.0 / speed;
+
+        // Ball::shootAngle() can pass 0 for an axis with no velocity component
+        // on a horizontal/vertical shot. Keep the previous _cmin in that case:
+        // dividing by zero would make _cmin (and then _cn/_stepInterval)
+        // infinite and corrupt the step timing of an axis that is still
+        // moving while it decelerates to its new target.
+        if (speed > 0.0f)
+        {
+            _cmin = 1000000.0 / speed;
+        }
+
         // Recompute _n from current speed and adjust speed if accelerating or cruising
         if (_n > 0)
         {
@@ -377,6 +387,11 @@ void StepperBase::startMove()
     // not mistaken for the first timed step.
     pio_sm_clear_fifos(_stepPio, _stepSm);
     pio_interrupt_clear(_stepPio, _stepSm & 3);
+
+    // The PIO counts the last interval after the final step of a move. Force
+    // the delay loop to end so a new move does not sit through an interval
+    // that belonged to the move that just stopped.
+    pio_sm_exec(_stepPio, _stepSm, pio_encode_set(pio_x, 0));
 
     _moving = true;
     pushCommand();
