@@ -97,12 +97,13 @@ state:
   edges, so a ball that reaches the wall on a goal lines up with the paddle
   column.
 
-The playfield constants are included from the shared
-`lib/Utils/PongGeometry.h` header, which is also used by
-`lib/Utils/Configuration.hpp`. Change the geometry there once and both the
-firmware and the display chip stay in sync. The same header defines the
-post-homing positions where the simulated limit switches trigger, matching
-`Ball::calibrate` / `Paddle::calibrate`.
+The default playfield constants come from the shared
+`lib/Utils/PongGeometry.h` header, which provides the defaults for `PongConfig`
+and is also compiled into the display chip. Change the default geometry there
+once and both the firmware and the display chip stay in sync. The same header
+defines the default post-homing positions where the simulated limit switches
+trigger, matching `Ball::calibrate` / `Paddle::calibrate`. Runtime `PongConfig`
+geometry overrides are not forwarded to the simulated display chip.
 
 ## Notes
 
@@ -116,8 +117,9 @@ post-homing positions where the simulated limit switches trigger, matching
   every 1 ms. Stepping is still driven by the PIO IRQs. Wokwi's CPU indicator is
   dominated by the RP2040 emulator itself — a high reading does not mean the
   real Pico firmware is overloaded.
-- AI mode can be tuned with `AI_SKILL` in `lib/Utils/Configuration.hpp`; higher
-  values make the AI more responsive and accurate.
-- Host-side unit tests for motion prediction, speed scaling, collision math and
-  AI targeting can be run from the repository root with
-  `bash test/host/run_tests.sh`.
+- AI mode can be tuned with `PongConfig::aiSkill` in
+  `lib/Utils/PongConfig.hpp`; higher values make the AI more responsive and
+  accurate.
+- Host-side unit tests for motion prediction, speed scaling, collision math,
+  runtime configuration and AI targeting can be run from the repository root
+  with `bash test/host/run_tests.sh`.

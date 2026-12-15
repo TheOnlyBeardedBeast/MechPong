@@ -48,18 +48,16 @@ loop, motion control, collision prediction, scoring, and sound.
 - The first player to reach **5 points** wins. The machine then re-centers the
   playfield and returns to standby.
 - Ball speed follows the Atari-style hit counter controlled by
-  `SPEED_SCALING` in `lib/Utils/Configuration.hpp`: each successful paddle hit
-  advances a 4-bit counter, and the speed steps non-linearly through
-  `SPEED_LEVELS` for counter ranges 0–3, 4–7, 8–11, and 12+ (maximum). A base
-  speed (`SPEED_BASE`) keeps the slowest serve usable. The counter stops at 12,
-  and a point resets it to 0. Set `SPEED_SCALING` to `false` for constant
-  speed.
+  `PongConfig::speedScaling` in `lib/Utils/PongConfig.hpp`: each successful
+  paddle hit advances a 4-bit counter, and the speed steps non-linearly through
+  `speedLevels` for counter ranges 0–3, 4–7, 8–11, and 12+ (maximum). A base
+  speed keeps the slowest serve usable. The counter stops at `speedCounterMax`,
+  and a point resets it to 0. Set `speedScaling` to `false` for constant speed.
 - The AI predicts where the ball will meet its paddle, including wall bounces,
-  and moves the paddle there. `AI_SKILL` (0–100) in
-  `lib/Utils/Configuration.hpp` controls how responsive and accurate it is:
-  higher values poll faster, use more of the predicted intercept and aim with
-  less error. The match mode lasts until the game returns to standby or
-  calibration starts.
+  and moves the paddle there. `PongConfig::aiSkill` (0–100) controls how
+  responsive and accurate it is: higher values poll faster, use more of the
+  predicted intercept and aim with less error. The match mode lasts until the
+  game returns to standby or calibration starts.
 
 ### Status LED
 
@@ -132,14 +130,41 @@ The machine uses a Raspberry Pi Pico (RP2040); the firmware also has a Pico 2
 | Status LED | `LED_BUILTIN` |
 
 `MICRO_STEP` and all playfield, ball, and paddle dimensions are expressed in
-microsteps. The base geometry values live in `lib/Utils/PongGeometry.h` (shared
-with the Wokwi display chip) and are exposed as typed constants by
-`lib/Utils/Configuration.hpp`.
+microsteps. The default geometry values live in `lib/Utils/PongGeometry.h`
+(shared with the Wokwi display chip) and initialize the runtime
+`PongConfig` in `lib/Utils/PongConfig.hpp`.
 
 GPIO 8 drives the shared enable input of all DM542T drivers: it is disabled
 while the machine is idle in standby and enabled for calibration, centering
 and matches. The default is active-low; set `STEPPER_ENABLE_ACTIVE_HIGH` in
 `lib/Utils/Configuration.hpp` if the carrier board uses the opposite polarity.
+
+### Runtime configuration
+
+Runtime-tunable values live in `struct PongConfig`
+(`lib/Utils/PongConfig.hpp`):
+
+- playfield geometry and paddle dimensions,
+- speed levels, accelerations and paddle maximum speed,
+- button gesture durations, AI skill and AI serve delay,
+- calibration speeds, backoff distance and timeout,
+- stepper driver enable settle delay.
+
+`Pong` owns the active `PongConfig` and injects it into the ball, paddles,
+state machine, AI and homing code via `PongContext` and object config pointers.
+The future host link from the Luckfox mini computer can construct a
+`PongConfig`, validate it with `isValid()`, and call
+`Pong::applyConfiguration(config)`; the current configuration is available
+through `Pong::configuration()`. Limits, accelerations and speed settings are
+refreshed immediately, while geometry changes take effect on the next
+homing/centering. Invalid updates are rejected.
+
+Configuration that is not runtime-injectable stays compile-time:
+
+- angle/trig table layout (`ANGLE_STEP`, `MIN_ANGLE_MUL`, `MAX_ANGLE_MUL`,
+  `ANGLE_COUNT`, `DEG_RAD`) in `lib/Utils/Configuration.hpp`, because the
+  lookup tables are sized and indexed at compile time;
+- fixed hardware pin assignments and the driver enable polarity.
 
 Sound effects are numbered tracks on the WAV Trigger's SD card:
 
@@ -224,11 +249,11 @@ jogs (`runSpeed()`) remain CPU-timed and push immediate commands. The Y state
 machine feeds both NEMA 23 gantry motors, keeping them in lockstep.
 
 Each axis has soft travel limits (`setPositionLimits`): ball X is clamped to
-0..`GAMEPLAY_AREA_X`, ball Y to 0..`GAMEPLAY_AREA_Y`, and each paddle to
-0..`PADDLE_LIMIT`. Homing positions are still allowed outside those bounds so
-the post-home offsets can be represented. Homing loops abort after
-`CALIBRATION_TIMEOUT_MS` (15 s) and stop the motors; centering waits use the
-same timeout.
+0..`gameplayAreaX`, ball Y to 0..`gameplayAreaY`, and each paddle to
+0..`paddleLimit` from the active `PongConfig`. Homing positions are still
+allowed outside those bounds so the post-home offsets can be represented.
+Homing loops abort after `calibrationTimeoutMs` (default 15 s) and stop the
+motors; centering waits use the same timeout.
 
 Collision handling in `Paddle::tryShoot()` predicts the ball's Y position and the
 paddle's Y position at the moment the ball reaches the paddle contact line, using
@@ -267,7 +292,7 @@ periodically drains the serial receive path with `WavTrigger::update()` every
 | `lib/WavTrigger` | Robertsonics WAV Trigger serial control library |
 | `lib/ScoreBoard` | In-firmware score tracking (hardware display output disabled) |
 | `lib/Switch` | Limit switch / button wrapper |
-| `lib/Utils` | Configuration, shared geometry, game state, PIO program, math helpers |
+| `lib/Utils` | Runtime configuration, compile-time angles/geometry, game state, PIO program, math helpers |
 | `test/host` | Host-side unit tests and minimal Arduino/Pico mocks |
 | `.github/workflows/ci.yml` | CI: host tests and firmware builds |
 | `Mechanical (3D model)/MechPong.step` | Full mechanical assembly (STEP) |
@@ -303,9 +328,9 @@ and the old Due/Giga environments were removed from `platformio.ini`.
 
 ### Host tests
 
-Host-side tests exercise the pure motion, speed-scaling, collision, homing and
-AI code with minimal Arduino/Pico mocks. They do not require hardware or
-PlatformIO:
+Host-side tests exercise the pure motion, speed-scaling, collision, homing,
+AI and runtime-configuration code with minimal Arduino/Pico mocks. They do not
+require hardware or PlatformIO:
 
 ```sh
 bash test/host/run_tests.sh
@@ -339,24 +364,26 @@ one second (and release before three seconds) to calibrate:
 Homing uses three increasingly precise passes, like a 3D printer endstop
 calibration:
 
-1. **Rough pass** — move toward the switch at `CALIBRATION_SPEED`.
+1. **Rough pass** — move toward the switch at `calibrationSpeed`.
 2. **Medium pass** — move away until the switch releases, retract
-   `CALIBRATION_BACKOFF_STEPS` (about 2.5 cm), then approach at
-   `CALIBRATION_SPEED_MEDIUM`.
+   `calibrationBackoffSteps` (about 2.5 cm by default), then approach at
+   `calibrationSpeedMedium`.
 3. **Fine pass** — repeat the retract/backoff and approach at
-   `CALIBRATION_SPEED_FINE` to set the final home position.
+   `calibrationSpeedFine` to set the final home position.
 
-Each homing sequence times out after `CALIBRATION_TIMEOUT_MS` (15 s), and
+Each homing sequence times out after `calibrationTimeoutMs` (default 15 s), and
 centering is also timeout-protected. On a timeout the motors stop, the LED
 flashes five times, and the game returns to standby with a calibration fault.
 In that state short presses are rejected and a match cannot start until a
-calibration hold (at least 1 s) completes successfully.
+calibration hold (at least `calibrationHoldMs`, default 1 s) completes
+successfully.
 
 Re-calibrate after moving the machine or changing belts, pulleys, or limit switch
-mounting. The calibration speeds, backoff distance, timeout and all geometry
-constants are in `lib/Utils/Configuration.hpp`; the shared geometry values used
-by both the firmware and the Wokwi display chip live in
-`lib/Utils/PongGeometry.h`.
+mounting. The calibration speeds, backoff distance, timeout and geometry are
+runtime fields in `lib/Utils/PongConfig.hpp`; default shared geometry used by
+both the firmware and the Wokwi display chip lives in
+`lib/Utils/PongGeometry.h`, while compile-time angle/trig settings live in
+`lib/Utils/Configuration.hpp`.
 
 ## Notes
 
