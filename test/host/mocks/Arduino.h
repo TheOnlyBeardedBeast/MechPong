@@ -52,7 +52,16 @@ inline int digitalRead(int pin)
 {
     return host_digital_read_hook ? host_digital_read_hook(pin) : HIGH;
 }
-inline void digitalWrite(int, int) {}
+
+inline int host_pin_outputs[40] = {};
+
+inline void digitalWrite(int pin, int value)
+{
+    if (pin >= 0 && pin < 40)
+    {
+        host_pin_outputs[pin] = value;
+    }
+}
 inline void attachInterrupt(int, void (*)(), int) {}
 inline void detachInterrupt(int) {}
 inline int digitalPinToInterrupt(int pin) { return pin; }

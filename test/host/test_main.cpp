@@ -9,6 +9,7 @@
 #include <PongPlayer.hpp>
 #include <PulseTracker.hpp>
 #include <StepperBase.hpp>
+#include <StepperEnable.hpp>
 #include <Switch.hpp>
 
 #include <cmath>
@@ -535,6 +536,27 @@ int simulatedHomeRead(int pin)
     return HIGH;
 }
 
+void testStepperEnable()
+{
+    host_reset_time();
+
+    const int enabledLevel = STEPPER_ENABLE_ACTIVE_HIGH ? HIGH : LOW;
+    const int disabledLevel = STEPPER_ENABLE_ACTIVE_HIGH ? LOW : HIGH;
+
+    StepperEnable::begin();
+    EXPECT(!StepperEnable::isEnabled());
+    EXPECT(host_pin_outputs[STEPPER_ENABLE_PIN] == disabledLevel);
+
+    StepperEnable::setEnabled(true);
+    EXPECT(StepperEnable::isEnabled());
+    EXPECT(host_pin_outputs[STEPPER_ENABLE_PIN] == enabledLevel);
+    EXPECT(host_time_us >= (uint32_t)STEPPER_ENABLE_SETTLE_MS * 1000u);
+
+    StepperEnable::setEnabled(false);
+    EXPECT(!StepperEnable::isEnabled());
+    EXPECT(host_pin_outputs[STEPPER_ENABLE_PIN] == disabledLevel);
+}
+
 void testMultiPassHoming()
 {
     host_reset_time();
@@ -594,6 +616,7 @@ int main()
     testAiUpdateThrottle();
     testPositionLimits();
     testCalibrationTimeout();
+    testStepperEnable();
     testMultiPassHoming();
     testPongPlayerButtons();
     testPulseTrackerAverage();
