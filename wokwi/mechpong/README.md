@@ -3,7 +3,9 @@
 Runs the real MechPong game code in Wokwi and visualizes the machine on a custom
 chip display. The chip watches the four STEP/DIR pairs (ball X, ball Y, paddle 1,
 paddle 2), integrates the STEP pulses, and draws the ball and paddles on a
-320x200 framebuffer.
+320x200 framebuffer. It also emulates the four active-low home limit switches,
+so the firmware's multi-pass homing can run in the simulation without manual
+limit-switch input.
 
 Wokwi simulates a single Cortex-M0+ core, so this build uses a single-core
 `main.cpp` that services the PIO step IRQs on core 0. The production firmware
@@ -16,7 +18,7 @@ keeps the step IRQ on core 1.
 | `src/main.cpp` | Single-core firmware: game loop, PIO IRQ enable, auto-play helpers |
 | `chips/mechpong-display.chip.c` | Custom chip: STEP/DIR integration and framebuffer drawing |
 | `chips/mechpong-display.chip.json` | Chip pinout and 320x200 display definition |
-| `diagram.json` | Pico, custom display chip, buttons, encoders, home switches |
+| `diagram.json` | Pico, custom display chip, buttons, encoders, simulated home outputs |
 | `wokwi.toml` | Firmware paths and custom chip registration |
 | `platformio.ini` | Build environment; reuses the repository's `lib/` folder |
 
@@ -55,7 +57,6 @@ wokwi-cli chip compile chips/mechpong-display.chip.c -o chips/mechpong-display.c
 | `btnP1` / `btnP2` | Player 1 / player 2 serve and start buttons (GP2 / GP13) |
 | `enc1` / `enc2` | Player 1 / player 2 rotary encoders (GP1,0 / GP14,15) |
 | `autoSw` | Slide left = auto-play, right = manual paddles/buttons |
-| `homeX`, `homeY`, `homeP1`, `homeP2` | Simulated limit switches; also feed the display chip's home inputs |
 
 With the auto switch in the left position the simulation starts a two-player
 match by itself, serves, and moves both paddles to follow the ball, producing a
@@ -69,10 +70,11 @@ helper leaves the AI paddle to the production `PongAi` controller; the human
 paddle can still be driven by its encoder (with the auto switch right) or by the
 auto-play helper (with the switch left).
 
-The home buttons are meant for the calibration sequence (hold a serve button
-for at least one second). Pressing one during a match resets the display chip's
-axis counter but not the game's software position, so the display will be
-offset afterwards. Re-run calibration to align it again.
+To run the calibration sequence, hold a serve button for 1–3 seconds. The
+display chip simulates each axis's home limit switch: when an axis reaches its
+home coordinate the chip pulls the matching `*_HOME` pin low, and releases it
+when the axis backs off. The firmware therefore completes its three-pass homing
+sequence (coarse, medium, fine) automatically in the simulator.
 
 ## Display chip
 
@@ -81,9 +83,11 @@ state:
 
 - Every rising STEP edge increments or decrements an axis counter according to
   its DIR pin.
-- The home inputs reset the matching axis to the firmware's post-homing
-  position when they are pulled low. This keeps the display aligned after a
-  calibration run.
+- The `*_HOME` pins are outputs that emulate active-low limit switches. When an
+  axis reaches its shared post-homing coordinate, the chip clamps the axis
+  there and drives its HOME pin low; the pin returns high as soon as the axis
+  moves away from the endstop. This matches the firmware's three-pass homing
+  and keeps the display aligned after calibration.
 - The axes initialize at the center positions the game uses when a match starts
   from standby, so a normal game is aligned from the first button press.
 - The ball and paddles are mapped into a centered playfield; ball and paddle Y
@@ -93,9 +97,12 @@ state:
   edges, so a ball that reaches the wall on a goal lines up with the paddle
   column.
 
-The playfield constants (`GAMEPLAY_AREA_X`, `GAMEPLAY_AREA_Y`, `PADDLE_LIMIT`,
-etc.) mirror `lib/Utils/Configuration.hpp` and must be kept in sync if the
-machine geometry changes.
+The playfield constants are included from the shared
+`lib/Utils/PongGeometry.h` header, which is also used by
+`lib/Utils/Configuration.hpp`. Change the geometry there once and both the
+firmware and the display chip stay in sync. The same header defines the
+post-homing positions where the simulated limit switches trigger, matching
+`Ball::calibrate` / `Paddle::calibrate`.
 
 ## Notes
 
@@ -105,8 +112,12 @@ machine geometry changes.
   module is simulated.
 - If the custom chip WASM is missing, the simulator will not start; rebuild it
   with the command above.
-- The simulation game loop polls every 5 ms; stepping is still driven by the
-  PIO IRQs. Wokwi's CPU indicator is dominated by the RP2040 emulator itself —
-  a high reading does not mean the real Pico firmware is overloaded.
+- The simulation game loop polls every 5 ms; production `loop()`/`loop1()` poll
+  every 1 ms. Stepping is still driven by the PIO IRQs. Wokwi's CPU indicator is
+  dominated by the RP2040 emulator itself — a high reading does not mean the
+  real Pico firmware is overloaded.
 - AI mode can be tuned with `AI_SKILL` in `lib/Utils/Configuration.hpp`; higher
   values make the AI more responsive and accurate.
+- Host-side unit tests for motion prediction, speed scaling, collision math and
+  AI targeting can be run from the repository root with
+  `bash test/host/run_tests.sh`.

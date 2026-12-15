@@ -14,8 +14,12 @@ loop, motion control, collision prediction, scoring, and sound.
   limit switches.
 - **PIO-generated step pulses** — RP2040 PIO state machines toggle the step pins,
   keeping step timing precise while the CPU computes trajectories.
-- **Dual-core firmware** — core 0 runs the game state machine, core 1 services the
-  steppers.
+- **Dual-core firmware** — core 0 runs the game state machine, core 1 services
+  the steppers and PIO step interrupts, with synchronized shared motion state.
+- **Homing safety** — three-pass endstop calibration (fast, medium, then fine)
+  runs with a 15-second timeout per homing sequence; travel targets are clamped
+  to the playfield, and a failed calibration blocks new matches until homing
+  succeeds.
 - **Predictive collision detection** — hit detection projects where the ball and
   paddle will be when the ball reaches the contact line, compensating for
   acceleration and paddle motion.
@@ -24,8 +28,9 @@ loop, motion control, collision prediction, scoring, and sound.
 - **AI opponent** — hold a serve button for at least three seconds in standby to
   play against a predictive AI on the opposite paddle.
 - **Sound** — a Robertsonics WAV Trigger board plays effects over UART.
-- **Scoreboard support** — serial 7-segment display support exists in
-  `lib/ScoreBoard` (currently disabled; see [Notes](#notes)).
+- **Status LED and host tests** — LED patterns show standby, gesture progress,
+  AI play and calibration faults; pure gameplay logic has host-side unit tests
+  and CI builds.
 
 ## Gameplay
 
@@ -55,6 +60,19 @@ loop, motion control, collision prediction, scoring, and sound.
   higher values poll faster, use more of the predicted intercept and aim with
   less error. The match mode lasts until the game returns to standby or
   calibration starts.
+
+### Status LED
+
+The on-board LED shows the machine state:
+
+- **Standby:** a short heartbeat pulse every 1.6 s.
+- **Button held:** solid while below 1 s, slow blink in the calibration range
+  (1–3 s), and fast blink after 3 s when the AI gesture is armed.
+- **Two-player match / setup:** solid on.
+- **AI match:** a double pulse every 1.2 s.
+- **Calibration:** solid on; a failed calibration flashes five short blinks.
+- After a failed calibration the machine stays in standby and only accepts a
+  calibration hold (at least 1 s) until homing succeeds.
 
 ## Hardware
 
@@ -112,8 +130,10 @@ The machine uses a Raspberry Pi Pico (RP2040); the firmware also has a Pico 2
 | WAV Trigger UART TX / RX (`Serial1`, 57600 baud) | 16 / 17 |
 | Status LED | `LED_BUILTIN` |
 
-`MICRO_STEP` and all playfield, ball, and paddle dimensions live in
-`lib/Utils/Configuration.hpp`, expressed in microsteps.
+`MICRO_STEP` and all playfield, ball, and paddle dimensions are expressed in
+microsteps. The base geometry values live in `lib/Utils/PongGeometry.h` (shared
+with the Wokwi display chip) and are exposed as typed constants by
+`lib/Utils/Configuration.hpp`.
 
 Sound effects are numbered tracks on the WAV Trigger's SD card:
 
@@ -139,11 +159,19 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
   target updates during calibration, when calibration owns the jog motion.
 - Core 1's `loop1()` forwards encoder targets to the paddle steppers and
   services the PIO step IRQs (one per executed step); there is no stepper
-  polling loop.
+  polling loop. Main and core-1 loops sleep 1 ms between polls because the PIO
+  IRQ owns step timing.
+- Shared motion state is guarded: `gameState`, `Paddle::attached`,
+  `Paddle::futureTarget` and the encoder-enable flags are `volatile`, and each
+  stepper uses a Pico SDK `critical_section` so the game loop, core 1 and the
+  PIO ISR never see a half-updated motion profile. Paddle target forwarding is
+  also serialized with attach/detach so a point stop cannot race with a stale
+  target.
 - In AI mode, `PongAi` writes the AI paddle's target from core 0 each game loop.
   It shares the collision predictor's stepper model (`MotionPredict`) to
   estimate the ball's Y position at its contact line, then lets the normal
-  `Paddle::update()` / stepper path move the paddle.
+  `Paddle::update()` / stepper path move the paddle. The AI-side encoder
+  interrupts return early so they cannot race with the AI target updates.
 - `Pong` owns the game context, the two `PongPlayer` instances (paddle +
   buttons), the `ScoreBoard`, and the `WavTrigger`.
 
@@ -153,7 +181,7 @@ are:
 
 | State | Responsibility | Next |
 | --- | --- | --- |
-| `StandByState` | Wait for a serve button; short press starts a match, 1 s hold calibrates | `CenterState` or `CalibrationState` |
+| `StandByState` | Wait for a serve button; short press starts a match, 1–3 s hold calibrates, ≥3 s starts an AI match; calibration fault restricts input to calibration | `CenterState`, `CalibrationState`, or stay |
 | `CalibrationState` | Home both paddles and the ball, then center them | `CenterState` |
 | `CenterState` | Reset the score and center the paddles and ball | `MatchInitState` |
 | `MatchInitState` | Choose the server, place the ball on that side, attach the paddles | `MatchServeState` |
@@ -186,6 +214,13 @@ executes, but it is counted, so the tracked position stays exact. Calibration
 jogs (`runSpeed()`) remain CPU-timed and push immediate commands. The Y state
 machine feeds both NEMA 23 gantry motors, keeping them in lockstep.
 
+Each axis has soft travel limits (`setPositionLimits`): ball X is clamped to
+0..`GAMEPLAY_AREA_X`, ball Y to 0..`GAMEPLAY_AREA_Y`, and each paddle to
+0..`PADDLE_LIMIT`. Homing positions are still allowed outside those bounds so
+the post-home offsets can be represented. Homing loops abort after
+`CALIBRATION_TIMEOUT_MS` (15 s) and stop the motors; centering waits use the
+same timeout.
+
 Collision handling in `Paddle::tryShoot()` predicts the ball's Y position and the
 paddle's Y position at the moment the ball reaches the paddle contact line, using
 the same acceleration/cruise/deceleration profile as the steppers. If the ball is
@@ -199,30 +234,38 @@ Paddle encoders are read through GPIO interrupts using a rising-edge scheme with
 16-sample moving-average pulse filter (`lib/Utils/PulseTracker.hpp`) to reject
 jitter and contact bounce. Encoder input updates `futureTarget`, which is applied
 to the paddle stepper by the core 1 update loop, giving smooth, rate-limited
-paddle motion.
+paddle motion. Interrupts for an AI-controlled paddle are ignored.
+
+### Audio
+
+Sound commands are written to the WAV Trigger on `Serial1`. `Pong::run()`
+periodically drains the serial receive path with `WavTrigger::update()` every
+50 ms so replies cannot fill the UART buffer while the game loop is busy.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
 | `src/main.cpp` | Firmware entry point and dual-core setup |
-| `lib/Pong` | Game context, state interface, per-state logic, and AI paddle controller |
+| `lib/Pong` | Game context, state interface, per-state logic, status LED, and AI paddle controller |
 | `lib/Ball` | Ball kinematics, shooting, bouncing, homing |
 | `lib/Paddle` | Paddle control, encoder reading, collision prediction |
 | `lib/PongPlayer` | Paddle + button grouping per player |
 | `lib/PaddleSubscriber` | Interface for forwarding paddle target changes |
 | `lib/PongStepper` | Ball-axis stepper and paddle-subscriber bridge |
 | `lib/PaddleStepper` | Paddle-axis stepper with target forwarding |
-| `lib/StepperBase` | Shared stepper motion control and PIO step generation |
+| `lib/StepperBase` | Shared stepper motion control, travel limits, locking, and PIO step generation |
 | `lib/WavTrigger` | Robertsonics WAV Trigger serial control library |
-| `lib/ScoreBoard` | Serial 7-segment score display |
+| `lib/ScoreBoard` | In-firmware score tracking (hardware display output disabled) |
 | `lib/Switch` | Limit switch / button wrapper |
-| `lib/Utils` | Configuration, game state, PIO programs, math and motion helpers |
+| `lib/Utils` | Configuration, shared geometry, game state, PIO program, math helpers |
+| `test/host` | Host-side unit tests and minimal Arduino/Pico mocks |
+| `.github/workflows/ci.yml` | CI: host tests and firmware builds |
 | `Mechanical (3D model)/MechPong.step` | Full mechanical assembly (STEP) |
 | `PCB/PongBoard.zip.zip` | PCB fabrication archive (Gerbers, drills, fabrication data) |
 | `wokwi/pio-stepper-timer` | Standalone Wokwi PIO stepper-timer test project |
 | `wokwi/mechpong` | Wokwi game simulation with a custom STEP/DIR playfield display |
-| `platformio.ini` | PlatformIO environments and dependencies |
+| `platformio.ini` | PlatformIO environments (Pico and Pico 2) |
 
 ## Building and flashing
 
@@ -245,18 +288,33 @@ pio run -e pico2
 pio run -e pico2 -t upload
 ```
 
-PlatformIO installs the declared libraries automatically. The `due` and
-`giga_r1_m7` environments are still present in `platformio.ini`, but the current
-firmware relies on RP2040 PIO and the Arduino-Pico dual-core API, so `pico` and
-`pico2` are the supported targets.
+The firmware relies on RP2040 PIO and the Arduino-Pico dual-core API, so `pico`
+and `pico2` are the supported targets. Unused legacy timer/queue dependencies
+and the old Due/Giga environments were removed from `platformio.ini`.
+
+### Host tests
+
+Host-side tests exercise the pure motion, speed-scaling, collision, homing and
+AI code with minimal Arduino/Pico mocks. They do not require hardware or
+PlatformIO:
+
+```sh
+bash test/host/run_tests.sh
+```
+
+On Windows with MSVC, compile the same sources listed in `run_tests.sh` with
+`cl /std:c++17` and the `test/host/mocks` include directory. CI runs these tests
+alongside `pico`, `pico2`, and Wokwi firmware builds on every push and pull
+request.
 
 ## Simulation
 
 Two Wokwi projects live under `wokwi/`:
 
-- `wokwi/mechpong` runs the real game code on a simulated Pico and draws the
-  ball and paddles on a custom STEP/DIR playfield-display chip. See its README
-  for the firmware and chip build steps.
+- `wokwi/mechpong` runs the real game code on a simulated Pico, draws the ball
+  and paddles on a custom STEP/DIR playfield-display chip, and emulates the
+  four active-low home limit switches so multi-pass calibration can be
+  simulated. See its README for the firmware and chip build steps.
 - `wokwi/pio-stepper-timer` is a focused test of the PIO step timing and IRQ.
 
 ## Calibration
@@ -265,19 +323,36 @@ On startup the machine waits in standby. Hold either serve button for at least
 one second (and release before three seconds) to calibrate:
 
 1. Both paddles retract until their home limit switches trigger.
-2. The ball carriage homes X and Y against its limit switches.
+2. The ball carriage homes Y, then X, against its limit switches.
 3. Paddles and ball move to their center positions, then the machine proceeds to
    a new match and waits for the shooter to serve.
 
+Homing uses three increasingly precise passes, like a 3D printer endstop
+calibration:
+
+1. **Rough pass** — move toward the switch at `CALIBRATION_SPEED`.
+2. **Medium pass** — move away until the switch releases, retract
+   `CALIBRATION_BACKOFF_STEPS` (about 2.5 cm), then approach at
+   `CALIBRATION_SPEED_MEDIUM`.
+3. **Fine pass** — repeat the retract/backoff and approach at
+   `CALIBRATION_SPEED_FINE` to set the final home position.
+
+Each homing sequence times out after `CALIBRATION_TIMEOUT_MS` (15 s), and
+centering is also timeout-protected. On a timeout the motors stop, the LED
+flashes five times, and the game returns to standby with a calibration fault.
+In that state short presses are rejected and a match cannot start until a
+calibration hold (at least 1 s) completes successfully.
+
 Re-calibrate after moving the machine or changing belts, pulleys, or limit switch
-mounting. The calibration speeds and all geometry constants are in
-`lib/Utils/Configuration.hpp`.
+mounting. The calibration speeds, backoff distance, timeout and all geometry
+constants are in `lib/Utils/Configuration.hpp`; the shared geometry values used
+by both the firmware and the Wokwi display chip live in
+`lib/Utils/PongGeometry.h`.
 
 ## Notes
 
-- `ScoreBoard` targets a serial 7-segment display on `Serial2`, but the display
-  writes are currently commented out, so score changes are tracked in firmware
-  only.
+- `ScoreBoard` tracks the score in firmware; the serial 7-segment display output
+  is not implemented.
 - GPIO 27 and 28 are not used; they are reserved on the Pico board
   (see the comment in `Pong::Pong()`).
 - The WAV Trigger SD card audio files are not part of this repository.
