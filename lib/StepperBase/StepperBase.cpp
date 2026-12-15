@@ -13,6 +13,31 @@ namespace
 //   5 us DIR setup + 5 us STEP high + 1 us STEP low + 6 us loop/IRQ overhead.
 constexpr uint32_t FIXED_OVERHEAD_US = 17;
 constexpr uint32_t MAX_DELAY_US = 0x7FFFFFFF;
+
+// Normalized acceleration interval profile: factor[0] = 1 and the following
+// entries follow the same recurrence as the old per-step calculation. It only
+// depends on the step index, so acceleration changes only rescale it by c0.
+struct IntervalFactors
+{
+    float value[STEPPER_INTERVAL_TABLE_SIZE];
+};
+
+constexpr IntervalFactors makeIntervalFactors()
+{
+    IntervalFactors table{};
+    double interval = 1.0;
+    table.value[0] = 1.0f;
+
+    for (uint16_t i = 1; i < STEPPER_INTERVAL_TABLE_SIZE; i++)
+    {
+        interval -= (2.0 * interval) / ((4.0 * i) + 1.0);
+        table.value[i] = static_cast<float>(interval);
+    }
+
+    return table;
+}
+
+constexpr IntervalFactors INTERVAL_FACTORS = makeIntervalFactors();
 } // namespace
 
 StepperBase *StepperBase::_irqSlots[4] = {nullptr, nullptr, nullptr, nullptr};
@@ -296,15 +321,54 @@ void StepperBase::computeNewSpeed()
     else
     {
         // Subsequent step. Works for accel (n is +_ve) and decel (n is -ve).
-        _cn = _cn - ((2.0 * _cn) / ((4.0 * _n) + 1)); // Equation 13
+        bool fromTable = false;
+
+        if (_n > 0)
+        {
+            if (_n < (long)STEPPER_INTERVAL_TABLE_SIZE)
+            {
+                _cn = _intervalTable[_n];
+                fromTable = true;
+            }
+            else if (_intervalTable[STEPPER_INTERVAL_TABLE_SIZE - 1] <= _cmin)
+            {
+                // The table already covers intervals below the configured
+                // top speed, so a long cruise just stays at _cmin.
+                _cn = _cmin;
+                fromTable = true;
+            }
+        }
+        else
+        {
+            const long index = -_n - 1;
+            if (index < (long)STEPPER_INTERVAL_TABLE_SIZE)
+            {
+                _cn = _intervalTable[index];
+                fromTable = true;
+            }
+        }
+
+        if (!fromTable)
+        {
+            _cn = _cn - ((2.0f * _cn) / ((4.0f * _n) + 1.0f));
+        }
+
         _cn = max(_cn, _cmin);
     }
 
     _n++;
     _stepInterval = _cn;
-    _speed = 1000000.0 / _cn;
+    _speed = 1000000.0f / _cn;
     if (_direction == false)
         _speed = -_speed;
+}
+
+void StepperBase::buildIntervalTable()
+{
+    for (uint16_t i = 0; i < STEPPER_INTERVAL_TABLE_SIZE; i++)
+    {
+        _intervalTable[i] = _c0 * INTERVAL_FACTORS.value[i];
+    }
 }
 
 // Run the motor to implement speed and acceleration in order to proceed to the target position
@@ -379,6 +443,7 @@ void StepperBase::setAcceleration(float acceleration)
         // New c0 per Equation 7, with correction per Equation 15
         _c0 = 0.676 * sqrt(2.0 / acceleration) * 1000000.0; // Equation 15
         _acceleration = acceleration;
+        buildIntervalTable();
         computeNewSpeed();
     }
 }

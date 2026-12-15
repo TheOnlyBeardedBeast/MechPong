@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <hardware/irq.h>
 #include <Ball.hpp>
 #include <Configuration.hpp>
 #include <Homing.hpp>
@@ -514,6 +515,86 @@ void testPongPlayerButtons()
     EXPECT(player.shootButtonL == &leftButton);
 }
 
+void triggerPioStepIrq(uint8_t slot = 0)
+{
+    host_pio0.irq = 1u << slot;
+    if (host_pio_irq_handler != nullptr)
+    {
+        host_pio_irq_handler();
+    }
+}
+
+uint32_t lastPioStepInterval()
+{
+    // Command word: bit 0 direction, bits 31:1 delay after FIXED_OVERHEAD_US.
+    return (host_pio_last_command >> 1) + 17u;
+}
+
+void testStepIntervalTable()
+{
+    host_reset_time();
+
+    PongStepper stepper(18, 19);
+    stepper.initStepPio(pio0, 0, 0);
+    StepperBase::enablePioIrq();
+    stepper.setCurrentPosition(0);
+    stepper.setMaxSpeed(3434);
+    stepper.setAcceleration(40000);
+
+    // The first eight acceleration intervals must follow the precomputed
+    // profile (same recurrence as before the lookup table).
+    const float initialC0 =
+        (float)(0.676 * sqrt(2.0 / 40000.0) * 1000000.0);
+    float reference = initialC0;
+
+    host_pio_command_count = 0;
+    stepper.moveTo(16);
+    EXPECT(host_pio_command_count == 1);
+    EXPECT(lastPioStepInterval() == (uint32_t)reference);
+
+    for (uint8_t step = 1; step < 8; step++)
+    {
+        reference = reference -
+                    ((2.0f * reference) / ((4.0f * step) + 1.0f));
+        triggerPioStepIrq();
+        EXPECT(host_pio_command_count == (uint32_t)(step + 1));
+        EXPECT(lastPioStepInterval() == (uint32_t)reference);
+    }
+
+    // Finish the move so deceleration is exercised as well.
+    for (uint8_t step = 8; step < 16; step++)
+    {
+        triggerPioStepIrq();
+    }
+    EXPECT(stepper.isRunning());
+    EXPECT(host_pio_command_count == 16);
+
+    triggerPioStepIrq();
+    EXPECT(!stepper.isRunning());
+    EXPECT(host_pio_command_count == 16);
+
+    // A long move clamps at the configured maximum speed interval.
+    stepper.setCurrentPosition(0);
+    host_pio_command_count = 0;
+    stepper.moveTo(100000);
+    for (uint16_t i = 0; i < 200; i++)
+    {
+        triggerPioStepIrq();
+    }
+    EXPECT(host_pio_command_count > 190);
+    EXPECT(lastPioStepInterval() == (uint32_t)(1000000.0f / 3434.0f));
+
+    // Changing acceleration rebuilds the table with the new profile.
+    stepper.setAcceleration(160000);
+    stepper.setCurrentPosition(0);
+    host_pio_command_count = 0;
+    stepper.moveTo(4);
+    const float fasterC0 =
+        (float)(0.676 * sqrt(2.0 / 160000.0) * 1000000.0);
+    EXPECT(lastPioStepInterval() == (uint32_t)fasterC0);
+    EXPECT(lastPioStepInterval() < (uint32_t)initialC0);
+}
+
 void testPulseTrackerAverage()
 {
     PulseTracker tracker;
@@ -782,6 +863,7 @@ int main()
     testStepperEnable();
     testMultiPassHoming();
     testRuntimeConfiguration();
+    testStepIntervalTable();
     testPongPlayerButtons();
     testPulseTrackerAverage();
 

@@ -4,6 +4,8 @@
 #include <hardware/pio.h>
 #include <pico/critical_section.h>
 
+constexpr uint16_t STEPPER_INTERVAL_TABLE_SIZE = 512;
+
 /// @brief Shared AccelStepper-style motion control with PIO step generation.
 ///
 /// moveTo() only changes the target. When the axis is idle it also primes the
@@ -123,6 +125,12 @@ private:
     /// the next step.
     void onPioIrq();
 
+    /// @brief Precompute the acceleration step-interval profile.
+    ///
+    /// The profile depends only on acceleration; top speed is applied later by
+    /// clamping to _cmin. Rebuilt only when setAcceleration() changes.
+    void buildIntervalTable();
+
     /// @brief Shared PIO0_IRQ_0 handler; dispatches by IRQ flag.
     static void pioIrqHandler();
 
@@ -147,6 +155,12 @@ private:
     float _c0;
     float _cn;
     float _cmin;
+
+    // Acceleration step intervals indexed by signed step counter _n:
+    // positive _n uses table[_n], negative _n (deceleration) uses
+    // table[-_n - 1]. Entries beyond the table fall back to the recurrence
+    // (low acceleration) or the minimum interval (long cruise).
+    float _intervalTable[STEPPER_INTERVAL_TABLE_SIZE];
 
     bool shouldClear = false;
 

@@ -49,7 +49,13 @@ inline void pio_sm_set_enabled(PIO, uint32_t, bool) {}
 inline void pio_sm_clear_fifos(PIO, uint32_t) {}
 inline void pio_interrupt_clear(PIO, uint32_t) {}
 inline void pio_sm_exec(PIO, uint32_t, uint32_t) {}
-inline void pio_sm_put_blocking(PIO, uint32_t, uint32_t) {}
+inline uint32_t host_pio_command_count = 0;
+inline uint32_t host_pio_last_command = 0;
+inline void pio_sm_put_blocking(PIO, uint32_t, uint32_t value)
+{
+    host_pio_last_command = value;
+    host_pio_command_count++;
+}
 inline void pio_set_irq0_source_enabled(PIO, pio_interrupt_source, bool) {}
 
 struct host_sio_hw
