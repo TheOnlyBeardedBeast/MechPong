@@ -4,5 +4,5 @@ PongPlayer::PongPlayer(Paddle *paddle, Switch *shootButtonR,  Switch *shootButto
 {
     this->paddle = paddle;
     this->shootButtonR = shootButtonR;
-    this->shootButtonR = shootButtonL;
+    this->shootButtonL = shootButtonL;
 }

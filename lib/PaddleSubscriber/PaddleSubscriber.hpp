@@ -2,8 +2,9 @@
 
 class PaddleSubscriber {
 public:
-    virtual void externalUpdateDirection(bool direction);
-    virtual void externalStep(long step);
-    virtual void clear();
-    virtual void moveTo(long relative);
+    virtual ~PaddleSubscriber() = default;
+    virtual void externalUpdateDirection(bool direction) = 0;
+    virtual void externalStep(long step) = 0;
+    virtual void clear() = 0;
+    virtual void moveTo(long relative) = 0;
 };
