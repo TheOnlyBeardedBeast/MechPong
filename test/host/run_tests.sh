@@ -23,6 +23,7 @@ OUT="${TMPDIR:-/tmp}/mechpong_host_tests"
     -Ilib/Pong \
     test/host/test_main.cpp \
     lib/Utils/TrigTables.cpp \
+    lib/Utils/PongConfig.cpp \
     lib/Utils/StepperEnable.cpp \
     lib/StepperBase/StepperBase.cpp \
     lib/StepperBase/Homing.cpp \

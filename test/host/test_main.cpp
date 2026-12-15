@@ -5,6 +5,7 @@
 #include <MotionPredict.hpp>
 #include <Paddle.hpp>
 #include <PongAi.hpp>
+#include <PongConfig.hpp>
 #include <PongContext.hpp>
 #include <PongPlayer.hpp>
 #include <PulseTracker.hpp>
@@ -50,11 +51,11 @@ struct PaddleFixture
     Paddle p0;
     Paddle p1;
 
-    PaddleFixture()
+    explicit PaddleFixture(const PongConfig *config = nullptr)
     {
         Paddle::initialize();
-        p0.initializeStepper(4, 5);
-        p1.initializeStepper(10, 11);
+        p0.initializeStepper(4, 5, config);
+        p1.initializeStepper(10, 11, config);
         Paddle::instances[0] = &p0;
         Paddle::instances[1] = &p1;
         Paddle::attached = false;
@@ -87,14 +88,15 @@ void testSpeedRamp()
 {
     host_reset_time();
 
+    PongConfig config;
     Ball ball;
-    ball.init(18, 19, 21, 20);
+    ball.init(18, 19, 21, 20, &config);
 
     ball.resetSpeeds();
-    EXPECT_NEAR(ball._xStepper->maxSpeed(), (float)START_SPEED, 0.01);
-    EXPECT_NEAR(ball._yStepper->maxSpeed(), (float)START_SPEED, 0.01);
+    EXPECT_NEAR(ball._xStepper->maxSpeed(), (float)config.startSpeed(), 0.01);
+    EXPECT_NEAR(ball._yStepper->maxSpeed(), (float)config.startSpeed(), 0.01);
 
-    if (SPEED_SCALING)
+    if (config.speedScaling)
     {
         for (int hit = 1; hit <= 16; hit++)
         {
@@ -102,12 +104,12 @@ void testSpeedRamp()
             ball.resetSpeeds();
 
             int level = hit / 4;
-            if (level >= (int)SPEED_LEVEL_COUNT)
+            if (level >= (int)PongConfig::SPEED_LEVEL_COUNT)
             {
-                level = (int)SPEED_LEVEL_COUNT - 1;
+                level = (int)PongConfig::SPEED_LEVEL_COUNT - 1;
             }
 
-            const float expected = (float)SPEED_LEVELS[level];
+            const float expected = (float)config.speedLevels[level];
             EXPECT_NEAR(ball._xStepper->maxSpeed(), expected, 0.01);
             EXPECT_NEAR(ball._yStepper->maxSpeed(), expected, 0.01);
         }
@@ -116,7 +118,8 @@ void testSpeedRamp()
     ball.resetGameSpeed();
     ball.resetSpeeds();
 
-    const float expectedAfterReset = SPEED_SCALING ? (float)START_SPEED : (float)MAX_SPEED;
+    const float expectedAfterReset =
+        config.speedScaling ? (float)config.startSpeed() : (float)config.topSpeed();
     EXPECT_NEAR(ball._xStepper->maxSpeed(), expectedAfterReset, 0.01);
     EXPECT_NEAR(ball._yStepper->maxSpeed(), expectedAfterReset, 0.01);
 }
@@ -154,141 +157,160 @@ void testAdvanceAxis()
 void testPredictPaddleY()
 {
     host_reset_time();
+    PongConfig config;
     Paddle paddle;
-    paddle.initializeStepper(4, 5);
+    paddle.initializeStepper(4, 5, &config);
 
-    setAxis(*paddle._stepper, 0, 100, 0.0f, 1000.0f, (float)PADDLE_ACCELERATION);
+    setAxis(*paddle._stepper, 0, 100, 0.0f, 1000.0f,
+            (float)config.paddleAcceleration);
 
-    EXPECT_NEAR(MotionPredict::predictPaddleY(&paddle, 0.0f), 0.0f, 0.01f);
-    EXPECT_NEAR(MotionPredict::predictPaddleY(&paddle, 0.2f), 100.0f, 0.2f);
+    EXPECT_NEAR(MotionPredict::predictPaddleY(&paddle, 0.0f, config), 0.0f, 0.01f);
+    EXPECT_NEAR(MotionPredict::predictPaddleY(&paddle, 0.2f, config), 100.0f, 0.2f);
 }
 
 void testPredictBallYWallBounce()
 {
     host_reset_time();
+    PongConfig config;
     Ball ball;
-    ball.init(18, 19, 21, 20);
+    ball.init(18, 19, 21, 20, &config);
 
-    setAxis(*ball._yStepper, 2100, GAMEPLAY_AREA_Y, 500.0f, 500.0f,
-            (float)BALL_ACCELERATION);
+    setAxis(*ball._yStepper, 2100, config.gameplayAreaY, 500.0f, 500.0f,
+            (float)config.ballAcceleration);
 
-    EXPECT_NEAR(MotionPredict::predictBallY(&ball, 0.1f), 2150.0f, 2.0f);
+    EXPECT_NEAR(MotionPredict::predictBallY(&ball, 0.1f, config), 2150.0f, 2.0f);
 
     // The Y stepper reaches the wall in 0.2 s, then restarts from rest toward
     // the other side. In the remaining 0.1 s it covers ~46.9 steps.
-    const float afterBounce = MotionPredict::predictBallY(&ball, 0.3f);
-    EXPECT_NEAR(afterBounce, GAMEPLAY_AREA_Y - 46.875f, 3.0f);
-    EXPECT(afterBounce < (float)GAMEPLAY_AREA_Y);
+    const float afterBounce = MotionPredict::predictBallY(&ball, 0.3f, config);
+    EXPECT_NEAR(afterBounce, config.gameplayAreaY - 46.875f, 3.0f);
+    EXPECT(afterBounce < (float)config.gameplayAreaY);
 }
 
 void testPredictBallYAtContact()
 {
     host_reset_time();
+    PongConfig config;
     Ball ball;
-    ball.init(18, 19, 21, 20);
+    ball.init(18, 19, 21, 20, &config);
 
-    // Ball moving left toward the contact line at X = 120.
+    const long contactX = config.ballShootOffset();
+
+    // Ball moving left toward the contact line.
     setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
     setAxis(*ball._yStepper, 500, 500, 0.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
 
     float predictedY = -1.0f;
-    EXPECT(MotionPredict::predictBallYAtContact(&ball, 120, &predictedY));
+    EXPECT(MotionPredict::predictBallYAtContact(&ball, contactX,
+                                                &predictedY, config));
     EXPECT_NEAR(predictedY, 500.0f, 0.1f);
 
     // Stationary ball has no approach direction.
     setAxis(*ball._xStepper, 1000, 1000, 0.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
-    EXPECT(!MotionPredict::predictBallYAtContact(&ball, 120, &predictedY));
+            (float)config.ballAcceleration);
+    EXPECT(!MotionPredict::predictBallYAtContact(&ball, contactX,
+                                                 &predictedY, config));
 
     // Moving away from the contact line is rejected.
     setAxis(*ball._xStepper, 500, 0, 1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
-    EXPECT(!MotionPredict::predictBallYAtContact(&ball, 120, &predictedY));
+            (float)config.ballAcceleration);
+    EXPECT(!MotionPredict::predictBallYAtContact(&ball, contactX,
+                                                 &predictedY, config));
 
     // Target ending before the contact line is rejected.
     setAxis(*ball._xStepper, 1000, 500, -1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
-    EXPECT(!MotionPredict::predictBallYAtContact(&ball, 120, &predictedY));
+            (float)config.ballAcceleration);
+    EXPECT(!MotionPredict::predictBallYAtContact(&ball, contactX,
+                                                 &predictedY, config));
 
     // Long approach with a wall bounce in Y.
     setAxis(*ball._xStepper, 2100, 0, -1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
-    setAxis(*ball._yStepper, 1800, GAMEPLAY_AREA_Y, 500.0f, 500.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
+    setAxis(*ball._yStepper, 1800, config.gameplayAreaY, 500.0f, 500.0f,
+            (float)config.ballAcceleration);
 
     predictedY = -1.0f;
-    EXPECT(MotionPredict::predictBallYAtContact(&ball, 120, &predictedY));
+    EXPECT(MotionPredict::predictBallYAtContact(&ball, contactX,
+                                                &predictedY, config));
     EXPECT_NEAR(predictedY, 1606.875f, 5.0f);
-    EXPECT(predictedY < (float)GAMEPLAY_AREA_Y);
+    EXPECT(predictedY < (float)config.gameplayAreaY);
 }
 
 void testCollisionMath()
 {
     host_reset_time();
-    PaddleFixture rig;
+    PongConfig config;
+    PaddleFixture rig(&config);
     Ball ball;
-    ball.init(18, 19, 21, 20);
+    ball.init(18, 19, 21, 20, &config);
 
-    setAxis(*rig.p0._stepper, PADDLE_CENTER, PADDLE_CENTER, 0.0f,
-            (float)PADDLE_MAX_SPEED, (float)PADDLE_ACCELERATION);
+    const long paddleCenter = config.paddleCenter();
+    const long paddleHalf = config.paddleWidthHalf();
+    const long ballHalf = config.ballWidthHalf();
+    const long areaY = config.gameplayAreaY;
 
-    // X speed gives tHit = |vx| / BALL_ACCELERATION = 0.025 s.
+    setAxis(*rig.p0._stepper, paddleCenter, paddleCenter, 0.0f,
+            (float)config.paddleMaxSpeed, (float)config.paddleAcceleration);
+
+    // X speed gives tHit = |vx| / ballAcceleration = 0.025 s.
     auto aimBall = [&](long ballY, float xSpeed)
     {
         setAxis(*ball._xStepper, 1000, 0, xSpeed, 100000.0f,
-                (float)BALL_ACCELERATION);
+                (float)config.ballAcceleration);
         setAxis(*ball._yStepper, ballY, ballY, 0.0f, 1000.0f,
-                (float)BALL_ACCELERATION);
+                (float)config.ballAcceleration);
     };
 
-    aimBall(GAMEPLAY_AREA_Y / 2, -1000.0f);
+    aimBall(areaY / 2, -1000.0f);
     EXPECT_NEAR(rig.p0.tryShoot(&ball), 90, 0.01);
 
-    aimBall(GAMEPLAY_AREA_Y / 2 + PADDLE_WIDTH_HALF, -1000.0f);
+    aimBall(areaY / 2 + paddleHalf, -1000.0f);
     EXPECT_NEAR(rig.p0.tryShoot(&ball), MAX_ANGLE, 0.01);
 
-    aimBall(GAMEPLAY_AREA_Y / 2 - PADDLE_WIDTH_HALF, -1000.0f);
+    aimBall(areaY / 2 - paddleHalf, -1000.0f);
     EXPECT_NEAR(rig.p0.tryShoot(&ball), MIN_ANGLE, 0.01);
 
     // Just inside the hit zone is clamped to the extreme paddle angle.
-    aimBall(GAMEPLAY_AREA_Y / 2 + PADDLE_WIDTH_HALF + BALL_WIDTH_HALF, -1000.0f);
+    aimBall(areaY / 2 + paddleHalf + ballHalf, -1000.0f);
     EXPECT_NEAR(rig.p0.tryShoot(&ball), MAX_ANGLE, 0.01);
 
     // Outside the hit zone misses.
-    aimBall(GAMEPLAY_AREA_Y / 2 + PADDLE_WIDTH_HALF + BALL_WIDTH_HALF + 1, -1000.0f);
+    aimBall(areaY / 2 + paddleHalf + ballHalf + 1, -1000.0f);
     EXPECT_NEAR(rig.p0.tryShoot(&ball), 0, 0.01);
 
     // A stationary X axis cannot reach a contact time.
-    aimBall(GAMEPLAY_AREA_Y / 2, 0.0f);
+    aimBall(areaY / 2, 0.0f);
     EXPECT_NEAR(rig.p0.tryShoot(&ball), 0, 0.01);
 
     // Moving paddle changes the predicted relative hit position. With the
     // paddle stationary at center, the same ball hits at 90. Moving the paddle
     // up makes the ball relatively lower and moves the angle below 90.
-    setAxis(*rig.p0._stepper, PADDLE_CENTER, PADDLE_CENTER + 1000, 1000.0f,
-            (float)PADDLE_MAX_SPEED, (float)PADDLE_ACCELERATION);
-    aimBall(GAMEPLAY_AREA_Y / 2, -1000.0f);
+    setAxis(*rig.p0._stepper, paddleCenter, paddleCenter + 1000, 1000.0f,
+            (float)config.paddleMaxSpeed, (float)config.paddleAcceleration);
+    aimBall(areaY / 2, -1000.0f);
     byte movingUp = rig.p0.tryShoot(&ball);
     EXPECT(movingUp > 0 && movingUp < 90);
 
-    setAxis(*rig.p0._stepper, PADDLE_CENTER, PADDLE_CENTER - 1000, -1000.0f,
-            (float)PADDLE_MAX_SPEED, (float)PADDLE_ACCELERATION);
-    aimBall(GAMEPLAY_AREA_Y / 2, -1000.0f);
+    setAxis(*rig.p0._stepper, paddleCenter, paddleCenter - 1000, -1000.0f,
+            (float)config.paddleMaxSpeed, (float)config.paddleAcceleration);
+    aimBall(areaY / 2, -1000.0f);
     byte movingDown = rig.p0.tryShoot(&ball);
     EXPECT(movingDown > 90 && movingDown <= MAX_ANGLE);
 }
 
-uint8_t testAiSkill()
+uint8_t testAiSkill(const PongConfig &config)
 {
-    return AI_SKILL > 100 ? 100 : AI_SKILL;
+    return config.aiSkill > 100 ? 100 : config.aiSkill;
 }
 
-long expectedAiTarget(float predictedY, uint32_t nowMs)
+long expectedAiTarget(const PongConfig &config, float predictedY,
+                      uint32_t nowMs)
 {
-    const uint32_t skill = (uint32_t)testAiSkill();
-    const long hitZone = (long)(PADDLE_WIDTH_HALF + BALL_WIDTH_HALF);
+    const uint32_t skill = (uint32_t)testAiSkill(config);
+    const long hitZone = (long)(config.paddleWidthHalf() +
+                                config.ballWidthHalf());
     const long maxError = ((long)(100 - skill) * hitZone) / 100;
 
     const uint32_t phase = nowMs % 4000u;
@@ -297,20 +319,22 @@ long expectedAiTarget(float predictedY, uint32_t nowMs)
                                  : 3000 - (int32_t)phase;
     const int32_t offset = (triangle * maxError) / 1000;
 
-    long target = (long)lroundf(predictedY) - (long)BALL_WIDTH - offset;
-    target = constrain(target, 0L, (long)PADDLE_LIMIT);
+    long target = (long)lroundf(predictedY) - (long)config.ballWidth - offset;
+    target = constrain(target, 0L, (long)config.paddleLimit);
     return target;
 }
 
 void testAiTracker()
 {
     host_reset_time();
-    PaddleFixture rig;
+    PongConfig config;
+    PaddleFixture rig(&config);
     Ball ball;
-    ball.init(18, 19, 21, 20);
+    ball.init(18, 19, 21, 20, &config);
 
     PongContext ctx;
     ctx.ball = &ball;
+    ctx.config = &config;
     ctx.setAiOpponent(Player::Player1); // AI controls side 1 (left contact line)
     EXPECT(ctx.hasAi());
     EXPECT(ctx.isAiControlled(1));
@@ -320,33 +344,36 @@ void testAiTracker()
     rig.p0.futureTarget = 777;
     rig.p1.futureTarget = 0;
 
-    // Ball approaches the left contact line at X = BALL_SHOOT_OFFSET.
+    const long paddleCenter = config.paddleCenter();
+
+    // Ball approaches the left contact line at X = ballShootOffset.
     setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
     setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
 
     host_set_millis(0);
     ctx.ai.reset();
     ctx.ai.update(ctx, GameState::MATCH_RUN);
 
-    EXPECT_NEAR((long)rig.p1.futureTarget, expectedAiTarget(600.0f, 0), 1.0);
+    EXPECT_NEAR((long)rig.p1.futureTarget,
+                expectedAiTarget(config, 600.0f, 0), 1.0);
     EXPECT((long)rig.p0.futureTarget == 777);
 
     // When the ball moves away, the AI recenters.
-    setAxis(*ball._xStepper, 1000, 2760, 1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+    setAxis(*ball._xStepper, 1000, config.gameplayAreaX, 1000.0f, 1000.0f,
+            (float)config.ballAcceleration);
     host_set_millis(100);
     ctx.ai.reset();
     ctx.ai.update(ctx, GameState::MATCH_RUN);
-    EXPECT((long)rig.p1.futureTarget == (long)PADDLE_CENTER);
+    EXPECT((long)rig.p1.futureTarget == paddleCenter);
 
     // During serve, center regardless of ball motion.
     rig.p1.futureTarget = 123;
     host_set_millis(200);
     ctx.ai.reset();
     ctx.ai.update(ctx, GameState::MATCH_SERVE);
-    EXPECT((long)rig.p1.futureTarget == (long)PADDLE_CENTER);
+    EXPECT((long)rig.p1.futureTarget == paddleCenter);
 
     // Inactive states do not touch the target.
     rig.p1.futureTarget = 321;
@@ -362,15 +389,16 @@ void testAiTracker()
     rig.p0.futureTarget = 0;
     rig.p1.futureTarget = 888;
 
-    setAxis(*ball._xStepper, 1500, GAMEPLAY_AREA_X, 1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+    setAxis(*ball._xStepper, 1500, config.gameplayAreaX, 1000.0f, 1000.0f,
+            (float)config.ballAcceleration);
     setAxis(*ball._yStepper, 800, 800, 0.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
 
     host_set_millis(0);
     ctx.ai.reset();
     ctx.ai.update(ctx, GameState::MATCH_RUN);
-    EXPECT_NEAR((long)rig.p0.futureTarget, expectedAiTarget(800.0f, 0), 1.0);
+    EXPECT_NEAR((long)rig.p0.futureTarget,
+                expectedAiTarget(config, 800.0f, 0), 1.0);
     EXPECT((long)rig.p1.futureTarget == 888);
 
     ctx.setTwoPlayer();
@@ -380,21 +408,23 @@ void testAiTracker()
 void testAiUpdateThrottle()
 {
     host_reset_time();
-    PaddleFixture rig;
+    PongConfig config;
+    PaddleFixture rig(&config);
     Ball ball;
-    ball.init(18, 19, 21, 20);
+    ball.init(18, 19, 21, 20, &config);
 
     PongContext ctx;
     ctx.ball = &ball;
+    ctx.config = &config;
     ctx.setAiOpponent(Player::Player1);
     Paddle::attached = true;
 
     setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
     setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
-            (float)BALL_ACCELERATION);
+            (float)config.ballAcceleration);
 
-    const uint32_t skill = (uint32_t)testAiSkill();
+    const uint32_t skill = (uint32_t)testAiSkill(config);
     const uint32_t interval = 5u + ((100u - skill) * 40u) / 100u;
     if (interval <= 1u)
     {
@@ -413,7 +443,7 @@ void testAiUpdateThrottle()
     host_set_millis(interval);
     ctx.ai.update(ctx, GameState::MATCH_RUN);
     EXPECT((long)rig.p1.futureTarget ==
-           expectedAiTarget(600.0f, interval));
+           expectedAiTarget(config, 600.0f, interval));
 
     ctx.setTwoPlayer();
 }
@@ -443,7 +473,8 @@ void testPositionLimits()
 void testCalibrationTimeout()
 {
     host_reset_time();
-    PaddleFixture rig;
+    PongConfig config;
+    PaddleFixture rig(&config);
     rig.p0.limitSwitch = new Switch(3);
     rig.p1.limitSwitch = new Switch(12);
 
@@ -451,16 +482,18 @@ void testCalibrationTimeout()
     // trigger. Both homing loops must time out instead of hanging forever.
     EXPECT(!Paddle::calibrate());
     EXPECT(!Paddle::calibrated);
-    EXPECT(host_time_us >= (uint32_t)CALIBRATION_TIMEOUT_MS * 1000u);
+    EXPECT(host_time_us >=
+           (uint32_t)config.calibrationTimeoutMs * 1000u);
 
     host_reset_time();
     Ball ball;
-    ball.init(18, 19, 21, 20);
+    ball.init(18, 19, 21, 20, &config);
     ball.limitSwitchX = new Switch(26);
     ball.limitSwitchY = new Switch(22);
 
     EXPECT(!ball.calibrate());
-    EXPECT(host_time_us >= (uint32_t)CALIBRATION_TIMEOUT_MS * 1000u);
+    EXPECT(host_time_us >=
+           (uint32_t)config.calibrationTimeoutMs * 1000u);
 
     delete ball.limitSwitchX;
     delete ball.limitSwitchY;
@@ -539,6 +572,7 @@ int simulatedHomeRead(int pin)
 void testStepperEnable()
 {
     host_reset_time();
+    PongConfig config;
 
     const int enabledLevel = STEPPER_ENABLE_ACTIVE_HIGH ? HIGH : LOW;
     const int disabledLevel = STEPPER_ENABLE_ACTIVE_HIGH ? LOW : HIGH;
@@ -547,12 +581,13 @@ void testStepperEnable()
     EXPECT(!StepperEnable::isEnabled());
     EXPECT(host_pin_outputs[STEPPER_ENABLE_PIN] == disabledLevel);
 
-    StepperEnable::setEnabled(true);
+    StepperEnable::setEnabled(true, config.stepperEnableSettleMs);
     EXPECT(StepperEnable::isEnabled());
     EXPECT(host_pin_outputs[STEPPER_ENABLE_PIN] == enabledLevel);
-    EXPECT(host_time_us >= (uint32_t)STEPPER_ENABLE_SETTLE_MS * 1000u);
+    EXPECT(host_time_us >=
+           (uint32_t)config.stepperEnableSettleMs * 1000u);
 
-    StepperEnable::setEnabled(false);
+    StepperEnable::setEnabled(false, config.stepperEnableSettleMs);
     EXPECT(!StepperEnable::isEnabled());
     EXPECT(host_pin_outputs[STEPPER_ENABLE_PIN] == disabledLevel);
 }
@@ -560,11 +595,12 @@ void testStepperEnable()
 void testMultiPassHoming()
 {
     host_reset_time();
+    PongConfig config;
 
     PongStepper stepper1(18, 19);
     PongStepper stepper2(21, 20);
-    stepper1.setMaxSpeed(MAX_SPEED);
-    stepper2.setMaxSpeed(MAX_SPEED);
+    stepper1.setMaxSpeed(config.topSpeed());
+    stepper2.setMaxSpeed(config.topSpeed());
     stepper1.initStepPio(pio0, 0, 0);
     stepper2.initStepPio(pio0, 1, 0);
     stepper1.setCurrentPosition(1000);
@@ -585,7 +621,7 @@ void testMultiPassHoming()
         {&stepper1, &limit1},
         {&stepper2, &limit2},
     };
-    const bool ok = Homing::homeAxes(axes, 2);
+    const bool ok = Homing::homeAxes(axes, 2, config);
 
     host_digital_read_hook = nullptr;
     g_simHomeSwitches = nullptr;
@@ -600,7 +636,83 @@ void testMultiPassHoming()
     EXPECT(stepper1.currentPosition() >= sims[0].triggerPosition - 2);
     EXPECT(stepper2.currentPosition() <= sims[1].triggerPosition);
     EXPECT(stepper2.currentPosition() >= sims[1].triggerPosition - 2);
-    EXPECT(host_time_us < (uint32_t)CALIBRATION_TIMEOUT_MS * 1000u);
+    EXPECT(host_time_us <
+           (uint32_t)config.calibrationTimeoutMs * 1000u);
+}
+
+void testRuntimeConfiguration()
+{
+    host_reset_time();
+    PongConfig config;
+
+    EXPECT(config.isValid());
+    EXPECT(config.startSpeed() == config.speedLevels[0]);
+    EXPECT(config.topSpeed() == config.speedLevels[PongConfig::SPEED_LEVEL_COUNT - 1]);
+    EXPECT(config.gameplayAreaX == PONG_GAMEPLAY_AREA_X);
+    EXPECT(config.ballWidthHalf() == PONG_BALL_WIDTH_HALF);
+    EXPECT(config.paddleCenter() == PONG_PADDLE_CENTER);
+
+    // Inject a custom configuration into the ball and paddle.
+    config.gameplayAreaX = 1000;
+    config.gameplayAreaY = 800;
+    config.ballWidth = 20;
+    config.paddleWidth = 100;
+    config.paddleLimit = 600;
+    config.speedLevels[0] = 400;
+    config.speedLevels[1] = 500;
+    config.speedLevels[2] = 600;
+    config.speedLevels[3] = 700;
+    config.ballAcceleration = 10000;
+    config.paddleMaxSpeed = 500;
+    config.paddleAcceleration = 5000;
+    EXPECT(config.isValid());
+    EXPECT(config.ballOffset() == 30);
+    EXPECT(config.ballShootOffset() == 30);
+    EXPECT(config.ballXHomePos() == -10);
+    EXPECT(config.ballYHomePos() == -5);
+    EXPECT(config.paddleHomePos() == -22);
+
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+    ball.center();
+    ball.resetSpeeds();
+    EXPECT(ball._xStepper->targetPosition() == 500);
+    EXPECT(ball._yStepper->targetPosition() == 400);
+    EXPECT_NEAR(ball._xStepper->maxSpeed(), 400.0f, 0.01);
+
+    PaddleFixture rig(&config);
+    rig.p0.center();
+    EXPECT(rig.p0._stepper->targetPosition() == 300);
+
+    // Applying a runtime update refreshes limits and motion settings.
+    config.gameplayAreaX = 1200;
+    config.gameplayAreaY = 900;
+    config.paddleLimit = 800;
+    config.speedLevels[0] = 450;
+    EXPECT(config.isValid());
+    ball.applyConfiguration();
+    rig.p0.applyConfiguration();
+    EXPECT(ball._xStepper->targetPosition() <= 1200);
+    rig.p0.center();
+    EXPECT(rig.p0._stepper->targetPosition() == 400);
+
+    // Invalid configurations are rejected.
+    PongConfig bad = config;
+    bad.aiSkill = 101;
+    EXPECT(!bad.isValid());
+
+    bad = config;
+    bad.gameplayAreaX = 0;
+    EXPECT(!bad.isValid());
+
+    bad = config;
+    bad.speedLevels[2] = 0;
+    EXPECT(!bad.isValid());
+
+    bad = config;
+    bad.calibrationHoldMs = 3000;
+    bad.aiHoldMs = 3000;
+    EXPECT(!bad.isValid());
 }
 } // namespace
 
@@ -618,6 +730,7 @@ int main()
     testCalibrationTimeout();
     testStepperEnable();
     testMultiPassHoming();
+    testRuntimeConfiguration();
     testPongPlayerButtons();
     testPulseTrackerAverage();
 
