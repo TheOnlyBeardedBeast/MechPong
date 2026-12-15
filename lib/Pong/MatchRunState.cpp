@@ -54,7 +54,6 @@ PongState *MatchRunState::run(PongContext &ctx)
             ctx.ball->_xStepper->moveTo(contactX);
 
             ctx.shooter = nextShooter;
-            ctx.sound->trackPlayPoly(2);
             ctx.wallBounceApplied = false;
             return &hitProgressState();
         }
@@ -74,10 +73,8 @@ PongState *MatchRunState::run(PongContext &ctx)
 
         if (ctx.score.checkForWinner())
         {
-            sleep_ms(2000);
-
-            ctx.score.resetScore();
-
+            // Keep the winning score on the displays while the end state
+            // holds for winnerHoldMs; the score is reset when centering begins.
             ctx.shooter = nextShooter;
             ctx.lastWinner = Player::NOONE;
             return &alignBallEndState();

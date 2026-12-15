@@ -28,6 +28,9 @@ loop, motion control, collision prediction, scoring, and sound.
 - **AI opponent** — hold a serve button for at least three seconds in standby to
   play against a predictive AI on the opposite paddle.
 - **Sound** — a Robertsonics WAV Trigger board plays effects over UART.
+- **Mechanical score displays** — four Alfa-Zeta / Flipdigits magnetic
+  7-segment digit modules share the WAV Trigger UART and are addressed by
+  configurable identification numbers.
 - **Status LED and host tests** — LED patterns show standby, gesture progress,
   AI play and calibration faults; pure gameplay logic has host-side unit tests
   and CI builds.
@@ -45,8 +48,9 @@ loop, motion control, collision prediction, scoring, and sound.
   paddle's velocity at that moment biases the serve angle.
 - The ball bounces off the top and bottom walls; the return angle is determined
   by where the ball hits the paddle.
-- The first player to reach **5 points** wins. The machine then re-centers the
-  playfield and returns to standby.
+- The first player to reach `PongConfig::winScore` points (default **5**) wins.
+  The winning score stays displayed for `winnerHoldMs`, then the score resets,
+  the playfield re-centers and the machine returns to standby.
 - Ball speed follows the hit-counter speed ramp controlled by
   `PongConfig::speedScaling` in `lib/Utils/PongConfig.hpp`: each successful
   paddle hit advances a 4-bit counter, and the speed steps through four levels
@@ -131,7 +135,7 @@ The machine uses a Raspberry Pi Pico (RP2040); the firmware also has a Pico 2
 | Player 2 encoder A / B | 14 / 15 |
 | Player 2 home limit switch | 12 |
 | Player 2 serve button | 13 |
-| WAV Trigger UART TX / RX (`Serial1`, 57600 baud) | 16 / 17 |
+| WAV Trigger + score display UART TX / RX (`Serial1`, 57600 baud) | 16 / 17 |
 | Shared stepper driver enable | 8 |
 | Status LED | `LED_BUILTIN` |
 
@@ -154,8 +158,14 @@ Runtime-tunable values live in `struct PongConfig`
 - top speed selection (derived speed levels and scaled paddle maximum speed),
   accelerations,
 - button gesture durations, AI skill and AI serve delay,
+- winning-score hold time (`winnerHoldMs`, default 3000 ms),
+- points needed to win (`winScore`, default 5, valid 1–99),
 - calibration speeds, backoff distance and timeout,
-- stepper driver enable settle delay.
+- stepper driver enable settle delay,
+- identification numbers of the four serial score display modules
+  (`scoreDisplayIds`: Player 1 tens, Player 1 ones, Player 2 tens, Player 2
+  ones; defaults `0xF3, 0xF1, 0xF2, 0xF0`, must be unique and not the `0xFF`
+  broadcast address).
 
 `Pong` owns the active `PongConfig` and injects it into the ball, paddles,
 state machine, AI and homing code via `PongContext` and object config pointers.
@@ -283,6 +293,44 @@ Sound commands are written to the WAV Trigger on `Serial1`. `Pong::run()`
 periodically drains the serial receive path with `WavTrigger::update()` every
 50 ms so replies cannot fill the UART buffer while the game loop is busy.
 
+### Score displays
+
+Four Alfa-Zeta / Flipdigits magnetic 7-segment digit modules share `Serial1`
+with the WAV Trigger at 57600 baud. Each module has a configurable address and
+uses the Alfa-Zeta 5-byte serial frame:
+
+```text
+0x80 | 0x89 | <address> | <seven-segment mask> | 0x8F
+```
+
+- `0x80` — frame start
+- `0x89` — display data immediately and refresh (`0x8A` is supported by the
+  Wokwi chip for delayed refresh)
+- `<address>` — module identification number (`0x00`–`0xFE`; `0xFF` broadcasts)
+- `<seven-segment mask>` — digit segment map `0–9` from the original
+  `ScoreBoard` table (`0x3F`, `0x06`, `0x5B`, `0x4F`, `0x66`, `0x6D`, `0x7D`,
+  `0x07`, `0x7F`, `0x6F`)
+- `0x8F` — frame end
+
+The WAV Trigger ignores these frames because its parser expects the `0xF0 0xAA`
+preamble and resets on any other byte sequence; the segment masks are never
+`0xAA`. Default module addresses are `0xF3` Player 1 tens, `0xF1` Player 1 ones
+(the original Player 1 address), `0xF2` Player 2 tens and `0xF0` Player 2 ones
+(the original Player 2 address). The mapping is runtime configurable through
+`PongConfig::scoreDisplayIds`.
+
+`ScoreBoard` (`lib/ScoreBoard/ScoreBoard.hpp`) writes the digit frames whenever
+a score changes or the configuration is reapplied; `resetScore()` sends an
+Alfa-Zeta broadcast frame so all modules show `0`. During calibration the four
+digits display `CALI` (`showCalibration()`), then return to the score display
+when centering begins or calibration fails. The shared protocol constants and
+maps live in `lib/Utils/ScoreDisplayProtocol.h`: digits `0–9`, a full
+case-insensitive A–Z letter map using readable mixed upper/lowercase glyphs
+(for example capital `A` but lowercase `r`, `b`, `d`, `n`, `q`, `t`, `v`, `y`),
+`-`, and blank. `ScoreBoard::showText()` sends up to four characters across the
+four physical digits. The display modules are listen-only and share the same
+TX/RX pair as the WAV Trigger.
+
 ## Repository layout
 
 | Path | Contents |
@@ -297,7 +345,7 @@ periodically drains the serial receive path with `WavTrigger::update()` every
 | `lib/PaddleStepper` | Paddle-axis stepper with target forwarding |
 | `lib/StepperBase` | Shared stepper motion control, travel limits, locking, and PIO step generation |
 | `lib/WavTrigger` | Robertsonics WAV Trigger serial control library |
-| `lib/ScoreBoard` | In-firmware score tracking (hardware display output disabled) |
+| `lib/ScoreBoard` | In-firmware score tracking and serial mechanical display output |
 | `lib/Switch` | Limit switch / button wrapper |
 | `lib/Utils` | Runtime configuration, compile-time angles/geometry, game state, PIO program, math helpers |
 | `test/host` | Host-side unit tests and minimal Arduino/Pico mocks |
@@ -353,9 +401,11 @@ request.
 Two Wokwi projects live under `wokwi/`:
 
 - `wokwi/mechpong` runs the real game code on a simulated Pico, draws the ball
-  and paddles on a custom STEP/DIR playfield-display chip, and emulates the
-  four active-low home limit switches so multi-pass calibration can be
-  simulated. See its README for the firmware and chip build steps.
+  and paddles on a custom STEP/DIR playfield-display chip, emulates the four
+  active-low home limit switches so multi-pass calibration can be simulated,
+  and renders the four mechanical 7-segment score digits on a custom scoreboard
+  chip sharing `Serial1` with the WAV Trigger. See its README for the firmware
+  and chip build steps.
 - `wokwi/pio-stepper-timer` is a focused test of the PIO step timing and IRQ.
 
 ## Calibration
@@ -394,8 +444,8 @@ both the firmware and the Wokwi display chip lives in
 
 ## Notes
 
-- `ScoreBoard` tracks the score in firmware; the serial 7-segment display output
-  is not implemented.
+- `ScoreBoard` tracks the score in firmware and drives the Alfa-Zeta serial
+  mechanical 7-segment modules on `Serial1`.
 - GPIO 27 and 28 are not used; they are reserved on the Pico board
   (see the comment in `Pong::Pong()`).
 - The WAV Trigger SD card audio files are not part of this repository.

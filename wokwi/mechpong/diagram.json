@@ -20,6 +20,18 @@
       "attrs": {}
     },
     {
+      "type": "chip-mechpong-scoreboard",
+      "id": "scoreboard",
+      "top": 320,
+      "left": 500,
+      "attrs": {
+        "p1TensId": "243",
+        "p1OnesId": "241",
+        "p2TensId": "242",
+        "p2OnesId": "240"
+      }
+    },
+    {
       "type": "wokwi-pushbutton",
       "id": "btnP1",
       "top": 760,
@@ -88,6 +100,30 @@
       "display:GND",
       "gnd:GND",
       "black",
+      []
+    ],
+    [
+      "scoreboard:VCC",
+      "pico:3V3",
+      "red",
+      []
+    ],
+    [
+      "scoreboard:GND",
+      "gnd:GND",
+      "black",
+      []
+    ],
+    [
+      "scoreboard:RX",
+      "pico:GP16",
+      "purple",
+      []
+    ],
+    [
+      "scoreboard:TX",
+      "pico:GP17",
+      "gray",
       []
     ],
     [

@@ -2,6 +2,7 @@
 #include "PongState.hpp"
 #include "PongStates.hpp"
 
+#include <Arduino.h>
 #include <Configuration.hpp>
 #include <Paddle.hpp>
 
@@ -17,13 +18,12 @@ public:
 
     void enter(PongContext &ctx) override
     {
-        const PongConfig &cfg = ctx.cfg();
+        (void)ctx;
+        _enteredAtMs = millis();
         Paddle::resetAcceleration();
-        ctx.ball->setposition(
-            ctx.shooter == Player::Player1
-                ? cfg.gameplayAreaX - cfg.ballOffset()
-                : cfg.ballOffset(),
-            ctx.ball->getY());
+        // Leave the ball's existing X target untouched so the winning goal
+        // travels all the way to the wall next to the paddle like any other
+        // goal before centering starts.
     }
 
     PongState *run(PongContext &ctx) override
@@ -33,9 +33,17 @@ public:
             return NULL;
         }
 
+        if (millis() - _enteredAtMs < ctx.cfg().winnerHoldMs)
+        {
+            return NULL;
+        }
+
         ctx.shooter = Player::NOONE;
         return &centerStandByState();
     }
+
+private:
+    uint32_t _enteredAtMs = 0;
 };
 } // namespace
 

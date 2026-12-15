@@ -46,6 +46,9 @@ public:
         }
 
         ctx.ball->shootDeg(ctx.pendingShotAngle, false);
+        // The ball now reverses along X; play the hit sound only after the
+        // predicted paddle contact is committed.
+        ctx.sound->trackPlayPoly(2);
         return &serveProgressState();
     }
 };

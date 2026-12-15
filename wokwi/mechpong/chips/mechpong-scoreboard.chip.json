@@ -1,0 +1,14 @@
+{
+  "name": "MechPong Mechanical Scoreboard",
+  "author": "Chronos",
+  "pins": [
+    "RX",
+    "TX",
+    "VCC",
+    "GND"
+  ],
+  "display": {
+    "width": 336,
+    "height": 132
+  }
+}

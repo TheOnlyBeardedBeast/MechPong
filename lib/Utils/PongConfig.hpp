@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include "Configuration.hpp"
+#include "ScoreDisplayProtocol.h"
 
 /// @brief Runtime-tunable MechPong configuration.
 ///
@@ -59,6 +60,13 @@ struct PongConfig
     uint16_t aiServeDelayMs = 1000;
     uint8_t aiSkill = 75; // 0..100
 
+    // How long the winning score stays on the displays before the score is
+    // reset and the machine centers the playfield.
+    uint16_t winnerHoldMs = 3000;
+
+    // Points required to win a match (1..99, fits the two-digit score display).
+    uint8_t winScore = 5;
+
     // Homing safety and multi-pass calibration.
     uint32_t calibrationTimeoutMs = 15000;
     uint16_t calibrationSpeed = 300 * MICRO_STEP;
@@ -69,6 +77,15 @@ struct PongConfig
 
     // Delay between enabling the shared driver enable pin and moving.
     uint16_t stepperEnableSettleMs = 5;
+
+    // Identification numbers of the four serial score display modules:
+    // Player 1 tens, Player 1 ones, Player 2 tens, Player 2 ones.
+    uint8_t scoreDisplayIds[SCORE_DISPLAY_DIGIT_COUNT] = {
+        SCORE_DISPLAY_DEFAULT_ID_P1_TENS,
+        SCORE_DISPLAY_DEFAULT_ID_P1_ONES,
+        SCORE_DISPLAY_DEFAULT_ID_P2_TENS,
+        SCORE_DISPLAY_DEFAULT_ID_P2_ONES,
+    };
 
     // Derived geometry helpers keep dimensions consistent when a host updates
     // the fields above.

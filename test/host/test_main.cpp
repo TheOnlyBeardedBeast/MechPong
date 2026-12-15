@@ -10,6 +10,7 @@
 #include <PongContext.hpp>
 #include <PongPlayer.hpp>
 #include <PulseTracker.hpp>
+#include <ScoreBoard.hpp>
 #include <StepperBase.hpp>
 #include <StepperEnable.hpp>
 #include <Switch.hpp>
@@ -595,6 +596,127 @@ void testStepIntervalTable()
     EXPECT(lastPioStepInterval() < (uint32_t)initialC0);
 }
 
+void expectSerial1Equals(const uint8_t *expected, size_t length)
+{
+    EXPECT(Serial1.length == length);
+    for (size_t i = 0; i < length && i < Serial1.length; i++)
+    {
+        EXPECT(Serial1.data[i] == expected[i]);
+    }
+}
+
+void testScoreBoard()
+{
+    host_reset_time();
+    PongConfig config;
+    ScoreBoard board;
+
+    EXPECT(config.scoreDisplayIds[0] == SCORE_DISPLAY_DEFAULT_ID_P1_TENS);
+    EXPECT(config.scoreDisplayIds[1] == SCORE_DISPLAY_DEFAULT_ID_P1_ONES);
+    EXPECT(config.scoreDisplayIds[2] == SCORE_DISPLAY_DEFAULT_ID_P2_TENS);
+    EXPECT(config.scoreDisplayIds[3] == SCORE_DISPLAY_DEFAULT_ID_P2_ONES);
+
+    Serial1.reset();
+    board.setScore(0, 3);
+    const uint8_t p1Expected[] = {
+        0x80, 0x89, 0xF3, SCORE_DISPLAY_DIGIT_0, 0x8F,
+        0x80, 0x89, 0xF1, SCORE_DISPLAY_DIGIT_3, 0x8F,
+    };
+    expectSerial1Equals(p1Expected, sizeof(p1Expected));
+
+    Serial1.reset();
+    board.setScore(1, 12);
+    const uint8_t p2Expected[] = {
+        0x80, 0x89, 0xF2, SCORE_DISPLAY_DIGIT_1, 0x8F,
+        0x80, 0x89, 0xF0, SCORE_DISPLAY_DIGIT_2, 0x8F,
+    };
+    expectSerial1Equals(p2Expected, sizeof(p2Expected));
+
+    Serial1.reset();
+    board.resetScore();
+    const uint8_t resetExpected[] = {
+        0x80, 0x89, 0xFF, SCORE_DISPLAY_DIGIT_0, 0x8F};
+    expectSerial1Equals(resetExpected, sizeof(resetExpected));
+    EXPECT(board.getScore(0) == 0);
+    EXPECT(board.getScore(1) == 0);
+
+    // Configure custom module identification numbers.
+    const uint8_t customIds[4] = {0x0C, 0x07, 0xFA, 0xFE};
+    board.setAddresses(customIds);
+    Serial1.reset();
+    board.setScore(0, 9);
+    const uint8_t customExpected[] = {
+        0x80, 0x89, 0x0C, SCORE_DISPLAY_DIGIT_0, 0x8F,
+        0x80, 0x89, 0x07, SCORE_DISPLAY_DIGIT_9, 0x8F,
+    };
+    expectSerial1Equals(customExpected, sizeof(customExpected));
+
+    // CALI text on the four digits, left to right: P2 tens, P2 ones,
+    // P1 tens, P1 ones.
+    Serial1.reset();
+    board.showCalibration();
+    const uint8_t calibrationExpected[] = {
+        0x80, 0x89, 0xFA, SCORE_DISPLAY_LETTER_C, 0x8F,
+        0x80, 0x89, 0xFE, SCORE_DISPLAY_LETTER_A, 0x8F,
+        0x80, 0x89, 0x0C, SCORE_DISPLAY_LETTER_L, 0x8F,
+        0x80, 0x89, 0x07, SCORE_DISPLAY_LETTER_I, 0x8F,
+    };
+    expectSerial1Equals(calibrationExpected, sizeof(calibrationExpected));
+
+    // Full A-Z letter map, case-insensitive, with mixed-case glyph choices.
+    const uint8_t letterMasks[26] = {
+        0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71, 0x3D, 0x76, 0x06,
+        0x1E, 0x7A, 0x38, 0x37, 0x54, 0x3F, 0x73, 0x67, 0x50,
+        0x6D, 0x78, 0x3E, 0x1C, 0x2A, 0x36, 0x6E, 0x5B,
+    };
+    for (uint8_t i = 0; i < 26; i++)
+    {
+        EXPECT(scoreDisplayCharMask((char)('A' + i)) == letterMasks[i]);
+        EXPECT(scoreDisplayCharMask((char)('a' + i)) == letterMasks[i]);
+    }
+    EXPECT(scoreDisplayCharMask('0') == SCORE_DISPLAY_DIGIT_0);
+    EXPECT(scoreDisplayCharMask('9') == SCORE_DISPLAY_DIGIT_9);
+    EXPECT(scoreDisplayCharMask('-') == SCORE_DISPLAY_DASH);
+    EXPECT(scoreDisplayCharMask(' ') == SCORE_DISPLAY_BLANK);
+    EXPECT(scoreDisplayCharMask('?') == SCORE_DISPLAY_BLANK);
+    EXPECT(scoreDisplayCharMask('R') != scoreDisplayCharMask('A'));
+
+    // Broadcast address is reserved, and duplicate module IDs are ambiguous.
+    PongConfig bad = config;
+    bad.scoreDisplayIds[0] = SCORE_DISPLAY_BROADCAST_ADDRESS;
+    EXPECT(!bad.isValid());
+
+    PongConfig duplicate = config;
+    duplicate.scoreDisplayIds[2] = duplicate.scoreDisplayIds[0];
+    EXPECT(!duplicate.isValid());
+
+    // Configurable winning score.
+    PongConfig matchConfig;
+    EXPECT(matchConfig.winScore == 5);
+    board.resetScore();
+    board.setScore(0, 4);
+    EXPECT(!board.checkForWinner());
+    board.incrementScore(0);
+    EXPECT(board.checkForWinner());
+
+    matchConfig.winScore = 2;
+    EXPECT(matchConfig.isValid());
+    board.setWinScore(matchConfig.winScore);
+    board.resetScore();
+    board.setScore(1, 1);
+    EXPECT(!board.checkForWinner());
+    board.incrementScore(1);
+    EXPECT(board.checkForWinner());
+
+    PongConfig badWin = matchConfig;
+    badWin.winScore = 0;
+    EXPECT(!badWin.isValid());
+    badWin.winScore = 100;
+    EXPECT(!badWin.isValid());
+    badWin.winScore = 99;
+    EXPECT(badWin.isValid());
+}
+
 void testPulseTrackerAverage()
 {
     PulseTracker tracker;
@@ -864,6 +986,7 @@ int main()
     testMultiPassHoming();
     testRuntimeConfiguration();
     testStepIntervalTable();
+    testScoreBoard();
     testPongPlayerButtons();
     testPulseTrackerAverage();
 

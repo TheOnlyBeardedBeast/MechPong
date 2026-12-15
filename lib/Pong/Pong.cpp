@@ -79,6 +79,9 @@ Pong::Pong(const PongConfig &config) : _config(config)
     this->ctx.players[1] = player1;
     this->ctx.sound = sound;
     this->ctx.config = &this->_config;
+    this->ctx.score.setAddresses(this->_config.scoreDisplayIds);
+    this->ctx.score.setWinScore(this->_config.winScore);
+    this->ctx.score.renderAll();
 
     this->state = &standByState();
     this->gameState = this->state->id();
@@ -112,6 +115,11 @@ bool Pong::applyConfiguration(const PongConfig &config)
             this->ctx.players[i]->paddle->applyConfiguration();
         }
     }
+
+    // Forward updated display addresses and match length, then resend score.
+    this->ctx.score.setAddresses(this->_config.scoreDisplayIds);
+    this->ctx.score.setWinScore(this->_config.winScore);
+    this->ctx.score.renderAll();
 
     return true;
 }

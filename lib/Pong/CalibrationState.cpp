@@ -51,6 +51,11 @@ public:
         return GameState::CALIBRATION;
     }
 
+    void enter(PongContext &ctx) override
+    {
+        ctx.score.showCalibration();
+    }
+
     PongState *run(PongContext &ctx) override;
 };
 
@@ -64,6 +69,7 @@ PongState *CalibrationState::run(PongContext &ctx)
     {
         ctx.calibrationFault = true;
         StatusLed::error();
+        ctx.score.renderAll();
         return &standByState();
     }
     sleep_ms(1000);
@@ -74,6 +80,7 @@ PongState *CalibrationState::run(PongContext &ctx)
     {
         ctx.calibrationFault = true;
         StatusLed::error();
+        ctx.score.renderAll();
         return &standByState();
     }
 
@@ -83,6 +90,7 @@ PongState *CalibrationState::run(PongContext &ctx)
     {
         ctx.calibrationFault = true;
         StatusLed::error();
+        ctx.score.renderAll();
         return &standByState();
     }
     sleep_ms(1000);
@@ -93,6 +101,7 @@ PongState *CalibrationState::run(PongContext &ctx)
     {
         ctx.calibrationFault = true;
         StatusLed::error();
+        ctx.score.renderAll();
         return &standByState();
     }
 

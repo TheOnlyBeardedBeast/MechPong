@@ -101,3 +101,41 @@ struct HostSerial
 };
 
 inline HostSerial Serial;
+
+struct HostSerial1
+{
+    uint8_t data[256] = {};
+    size_t length = 0;
+
+    void reset()
+    {
+        length = 0;
+    }
+
+    size_t write(uint8_t value)
+    {
+        if (length < sizeof(data))
+        {
+            data[length++] = value;
+            return 1;
+        }
+        return 0;
+    }
+
+    size_t write(const uint8_t *buffer, size_t len)
+    {
+        size_t written = 0;
+        while (written < len && length < sizeof(data))
+        {
+            data[length++] = buffer[written++];
+        }
+        return written;
+    }
+
+    size_t write(const char *buffer, size_t len)
+    {
+        return write((const uint8_t *)buffer, len);
+    }
+};
+
+inline HostSerial1 Serial1;

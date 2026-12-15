@@ -38,6 +38,11 @@ bool PongConfig::isValid() const
         return false;
     }
 
+    if (winScore == 0 || winScore > 99)
+    {
+        return false;
+    }
+
     if (calibrationHoldMs == 0 || aiHoldMs <= calibrationHoldMs)
     {
         return false;
@@ -53,6 +58,22 @@ bool PongConfig::isValid() const
         calibrationBackoffSteps == 0)
     {
         return false;
+    }
+
+    for (uint8_t i = 0; i < SCORE_DISPLAY_DIGIT_COUNT; i++)
+    {
+        if (scoreDisplayIds[i] > SCORE_DISPLAY_MAX_ID)
+        {
+            return false;
+        }
+
+        for (uint8_t j = (uint8_t)(i + 1); j < SCORE_DISPLAY_DIGIT_COUNT; j++)
+        {
+            if (scoreDisplayIds[i] == scoreDisplayIds[j])
+            {
+                return false;
+            }
+        }
     }
 
     return true;

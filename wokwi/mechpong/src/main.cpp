@@ -4,6 +4,7 @@
 #include <GameState.hpp>
 #include <Paddle.hpp>
 #include <Pong.hpp>
+#include <PongConfig.hpp>
 #include <StepperBase.hpp>
 #include <TrigTables.hpp>
 #include <hardware/gpio.h>
@@ -161,7 +162,10 @@ void setup()
 
     pinMode(AUTO_SWITCH_PIN, INPUT_PULLUP);
 
-    game = new Pong();
+    // Use a shorter match in the simulator so games finish quickly.
+    PongConfig config;
+    config.winScore = 2;
+    game = new Pong(config);
 
     // Wokwi simulates a single Cortex-M0+ core. Service the step IRQs on core
     // 0 instead of the production setup1()/loop1() pair.

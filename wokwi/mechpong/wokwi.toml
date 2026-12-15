@@ -6,3 +6,7 @@ elf = ".pio/build/pico/firmware.elf"
 [[chip]]
 name = "mechpong-display"
 binary = "chips/mechpong-display.chip.wasm"
+
+[[chip]]
+name = "mechpong-scoreboard"
+binary = "chips/mechpong-scoreboard.chip.wasm"

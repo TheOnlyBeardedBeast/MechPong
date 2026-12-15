@@ -18,6 +18,8 @@ keeps the step IRQ on core 1.
 | `src/main.cpp` | Single-core firmware: game loop, PIO IRQ enable, auto-play helpers |
 | `chips/mechpong-display.chip.c` | Custom chip: STEP/DIR integration and framebuffer drawing |
 | `chips/mechpong-display.chip.json` | Chip pinout and 320x200 display definition |
+| `chips/mechpong-scoreboard.chip.c` | Custom chip: serial mechanical 7-segment scoreboard |
+| `chips/mechpong-scoreboard.chip.json` | Scoreboard chip pinout and 336x132 display definition |
 | `diagram.json` | Pico, custom display chip, buttons, encoders, simulated home outputs |
 | `wokwi.toml` | Firmware paths and custom chip registration |
 | `platformio.ini` | Build environment; reuses the repository's `lib/` folder |
@@ -41,6 +43,7 @@ iwr https://wokwi.com/ci/install.ps1 -useb | iex
 
 ```sh
 wokwi-cli chip compile chips/mechpong-display.chip.c -o chips/mechpong-display.chip.wasm
+wokwi-cli chip compile chips/mechpong-scoreboard.chip.c -o chips/mechpong-scoreboard.chip.wasm
 ```
 
    The CLI downloads WASI-SDK and `wokwi-api.h` the first time. The generated
@@ -105,12 +108,47 @@ defines the default post-homing positions where the simulated limit switches
 trigger, matching `Ball::calibrate` / `Paddle::calibrate`. Runtime `PongConfig`
 geometry overrides are not forwarded to the simulated display chip.
 
+## Scoreboard chip
+
+The mechanical scoreboard chip emulates the four Alfa-Zeta / Flipdigits
+magnetic 7-segment digit modules on the shared `Serial1` bus (`pico:GP16` TX to
+the modules' RX inputs, `pico:GP17` RX for the shared TX line; the simulated
+modules are listen-only). It listens at 57600 baud for the same stream the WAV
+Trigger receives and decodes Alfa-Zeta frames:
+
+```text
+0x80 | 0x89 | <address> | <seven-segment mask> | 0x8F
+```
+
+Address `0xFF` is handled as a broadcast that updates all four digits. Each of
+the four digit slots has its own configurable identification number in
+`diagram.json` under the chip's `attrs` (decimal values; the defaults below are
+`0xF3`, `0xF1`, `0xF2`, `0xF0`):
+
+```json
+"attrs": {
+  "p1TensId": "243",
+  "p1OnesId": "241",
+  "p2TensId": "242",
+  "p2OnesId": "240"
+}
+```
+
+Every module sees every frame, but only the slot whose configured address
+matches the frame's `<address>` updates its segments (or all slots for a
+broadcast). The layout matches the playfield sides: Player 2's two digits are
+on the left (red accent) and Player 1's are on the right (blue accent). Changed
+segments animate like mechanical flipping slats. Binary WAV Trigger commands on
+the same TX line are ignored because they do not form valid Alfa-Zeta display
+frames.
+
 ## Notes
 
 - The real firmware builds for `pico` and `pico2`; this Wokwi project only
   builds the `pico` environment, which matches Wokwi's RP2040 simulation.
 - The WAV Trigger is still constructed and writes to `Serial1`, but no sound
-  module is simulated.
+  module is simulated. The scoreboard chip shares that UART and ignores the
+  binary WAV Trigger traffic.
 - If the custom chip WASM is missing, the simulator will not start; rebuild it
   with the command above.
 - The simulation game loop polls every 5 ms; production `loop()`/`loop1()` poll
