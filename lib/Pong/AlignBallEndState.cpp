@@ -17,9 +17,13 @@ public:
 
     void enter(PongContext &ctx) override
     {
+        const PongConfig &cfg = ctx.cfg();
         Paddle::resetAcceleration();
-        ctx.ball->setposition(ctx.shooter == Player::Player1 ? GAMEPLAY_AREA_X - BALL_OFFSET : BALL_OFFSET,
-                              ctx.ball->getY());
+        ctx.ball->setposition(
+            ctx.shooter == Player::Player1
+                ? cfg.gameplayAreaX - cfg.ballOffset()
+                : cfg.ballOffset(),
+            ctx.ball->getY());
     }
 
     PongState *run(PongContext &ctx) override

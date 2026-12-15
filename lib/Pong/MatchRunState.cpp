@@ -21,12 +21,13 @@ public:
 
 PongState *MatchRunState::run(PongContext &ctx)
 {
+    const PongConfig &cfg = ctx.cfg();
     long x = ctx.ball->getX();
 
     // POINT OR PADDLE HIT
     if (
-        (ctx.shooter == Player::Player2 && x >= GAMEPLAY_AREA_X - BALL_SHOOT_OFFSET - ctx.ball->stepsToStopX()) ||
-        (ctx.shooter == Player::Player1 && x <= BALL_SHOOT_OFFSET + ctx.ball->stepsToStopX()))
+        (ctx.shooter == Player::Player2 && x >= cfg.gameplayAreaX - cfg.ballShootOffset() - ctx.ball->stepsToStopX()) ||
+        (ctx.shooter == Player::Player1 && x <= cfg.ballShootOffset() + ctx.ball->stepsToStopX()))
     {
         Player nextShooter = ctx.shooter == Player::Player1 ? Player::Player2 : Player::Player1;
 
@@ -47,8 +48,8 @@ PongState *MatchRunState::run(PongContext &ctx)
             // new Y command) is applied once X is there, so the predicted
             // contact point is the real one.
             long contactX = ctx.shooter == Player::Player2
-                                ? GAMEPLAY_AREA_X - BALL_SHOOT_OFFSET
-                                : BALL_SHOOT_OFFSET;
+                                ? cfg.gameplayAreaX - cfg.ballShootOffset()
+                                : cfg.ballShootOffset();
 
             ctx.ball->_xStepper->moveTo(contactX);
 
@@ -90,7 +91,7 @@ PongState *MatchRunState::run(PongContext &ctx)
     long y = ctx.ball->getY();
 
     // BOUNCE
-    if (y >= GAMEPLAY_AREA_Y || y <= 0)
+    if (y >= cfg.gameplayAreaY || y <= 0)
     {
         ctx.ball->bounce();
         ctx.sound->trackPlayPoly(1);

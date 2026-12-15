@@ -1,6 +1,6 @@
 #include "StatusLed.hpp"
 
-#include <Configuration.hpp>
+#include <PongConfig.hpp>
 
 namespace
 {
@@ -56,17 +56,17 @@ void StatusLed::update(GameState state, bool aiMatch, uint32_t nowMs)
     }
 }
 
-void StatusLed::holdProgress(uint32_t heldMs)
+void StatusLed::holdProgress(uint32_t heldMs, const PongConfig &config)
 {
-    if (heldMs >= AI_HOLD_MS)
+    if (heldMs >= config.aiHoldMs)
     {
         // Fast blink once the AI threshold is reached.
-        writeLed(((heldMs - AI_HOLD_MS) % 200u) < 100u);
+        writeLed(((heldMs - config.aiHoldMs) % 200u) < 100u);
     }
-    else if (heldMs >= CALIBRATION_HOLD_MS)
+    else if (heldMs >= config.calibrationHoldMs)
     {
         // Slower blink in the calibration gesture window.
-        writeLed(((heldMs - CALIBRATION_HOLD_MS) % 500u) < 250u);
+        writeLed(((heldMs - config.calibrationHoldMs) % 500u) < 250u);
     }
     else
     {

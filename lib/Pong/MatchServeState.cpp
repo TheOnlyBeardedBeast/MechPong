@@ -32,9 +32,11 @@ PongState *MatchServeState::run(PongContext &ctx)
 {
     const bool aiServing = ctx.isAiControlled(ctx.shooter);
 
+    const PongConfig &cfg = ctx.cfg();
+
     if (aiServing)
     {
-        if (millis() - _enteredAtMs < AI_SERVE_DELAY_MS)
+        if (millis() - _enteredAtMs < cfg.aiServeDelayMs)
         {
             return NULL;
         }
@@ -51,8 +53,8 @@ PongState *MatchServeState::run(PongContext &ctx)
                             : ctx.players[ctx.shooter]->paddle->_stepper->speed();
 
     float modifier = ctx.shooter == Player::Player1
-                         ? (float)map(paddleSpeed, -PADDLE_MAX_SPEED, PADDLE_MAX_SPEED, MIN_ANGLE_MUL, MAX_ANGLE_MUL)
-                         : (float)map(paddleSpeed, -PADDLE_MAX_SPEED, PADDLE_MAX_SPEED, MAX_ANGLE_MUL, MIN_ANGLE_MUL);
+                         ? (float)map(paddleSpeed, -cfg.paddleMaxSpeed, cfg.paddleMaxSpeed, MIN_ANGLE_MUL, MAX_ANGLE_MUL)
+                         : (float)map(paddleSpeed, -cfg.paddleMaxSpeed, cfg.paddleMaxSpeed, MAX_ANGLE_MUL, MIN_ANGLE_MUL);
 
     float angle = ((modifier * 5.f) + (ctx.shooter == Player::Player1 ? 180.f : 0.0f));
 

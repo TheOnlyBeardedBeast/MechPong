@@ -21,7 +21,7 @@ void StepperEnable::begin()
     writeEnablePin(false);
 }
 
-void StepperEnable::setEnabled(bool enabled)
+void StepperEnable::setEnabled(bool enabled, uint16_t settleMs)
 {
     if (s_enabled == enabled)
     {
@@ -31,9 +31,9 @@ void StepperEnable::setEnabled(bool enabled)
     writeEnablePin(enabled);
     s_enabled = enabled;
 
-    if (enabled && STEPPER_ENABLE_SETTLE_MS > 0)
+    if (enabled && settleMs > 0)
     {
-        sleep_ms(STEPPER_ENABLE_SETTLE_MS);
+        sleep_ms(settleMs);
     }
 }
 

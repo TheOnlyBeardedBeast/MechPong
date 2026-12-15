@@ -2,6 +2,7 @@
 
 #include <PaddleStepper.hpp>
 #include <PaddleSubscriber.hpp>
+#include <PongConfig.hpp>
 #include <Switch.hpp>
 #include <PulseTracker.hpp>
 
@@ -22,7 +23,13 @@ public:
 
     // methods
     void initializeEncoder(int A, int B);
-    void initializeStepper(int step, int dir);
+    void initializeStepper(int step, int dir,
+                           const PongConfig *config = nullptr);
+    const PongConfig &configuration() const
+    {
+        return _config != nullptr ? *_config : defaultPongConfig();
+    }
+    void applyConfiguration();
     byte tryShoot(Ball *ball);
 
     void stop();
@@ -60,6 +67,7 @@ public:
 private:
     int _pinA;
     int _pinB;
+    const PongConfig *_config = nullptr;
 
     // methods
     int readA();

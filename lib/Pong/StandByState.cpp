@@ -22,9 +22,11 @@ public:
 
 void startMatch(PongContext &ctx)
 {
-    ctx.ball->setCurrentPosition(GAMEPLAY_AREA_X >> 1, GAMEPLAY_AREA_Y >> 1);
-    Paddle::instances[0]->_stepper->setCurrentPosition(PADDLE_CENTER);
-    Paddle::instances[1]->_stepper->setCurrentPosition(PADDLE_CENTER);
+    const PongConfig &cfg = ctx.cfg();
+    ctx.ball->setCurrentPosition(cfg.gameplayAreaX >> 1,
+                                 cfg.gameplayAreaY >> 1);
+    Paddle::instances[0]->_stepper->setCurrentPosition(cfg.paddleCenter());
+    Paddle::instances[1]->_stepper->setCurrentPosition(cfg.paddleCenter());
 
     ctx.sound->trackPlayPoly(4);
     sleep_ms(2000);
@@ -57,13 +59,14 @@ PongState *StandByState::run(PongContext &ctx)
     while (ctx.players[clicker]->shootButtonR->isClicked())
     {
         heldTime = (time_us_32() - clickedTime) / 1000;
-        StatusLed::holdProgress(heldTime);
+        StatusLed::holdProgress(heldTime, ctx.cfg());
         sleep_ms(10);
     }
 
     heldTime = (time_us_32() - clickedTime) / 1000;
     StatusLed::set(true);
 
+    const PongConfig &cfg = ctx.cfg();
     Player clickerSide = (clicker == 0) ? Player::Player1 : Player::Player2;
     PongState *next;
 
@@ -71,7 +74,7 @@ PongState *StandByState::run(PongContext &ctx)
     {
         // After a failed homing run only a calibration gesture is accepted;
         // the machine must not start a match from unknown positions.
-        if (heldTime >= CALIBRATION_HOLD_MS)
+        if (heldTime >= cfg.calibrationHoldMs)
         {
             ctx.setTwoPlayer();
             ctx.ai.reset();
@@ -83,14 +86,14 @@ PongState *StandByState::run(PongContext &ctx)
             return NULL;
         }
     }
-    else if (heldTime >= AI_HOLD_MS)
+    else if (heldTime >= cfg.aiHoldMs)
     {
         ctx.setAiOpponent(clickerSide);
         ctx.ai.reset();
         startMatch(ctx);
         next = &centerState();
     }
-    else if (heldTime >= CALIBRATION_HOLD_MS)
+    else if (heldTime >= cfg.calibrationHoldMs)
     {
         ctx.setTwoPlayer();
         ctx.ai.reset();

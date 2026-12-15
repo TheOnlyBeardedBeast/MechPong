@@ -2,8 +2,8 @@
 
 #include <math.h>
 #include <Ball.hpp>
-#include <Configuration.hpp>
 #include <Paddle.hpp>
+#include <PongConfig.hpp>
 
 namespace MotionPredict
 {
@@ -15,14 +15,14 @@ float brakingDirection(float velocity)
 }
 
 /// @brief Advance the ball's Y axis for 'seconds', reflecting at the walls.
-float advanceBallY(AxisMove &move, float seconds)
+float advanceBallY(AxisMove &move, float seconds, const PongConfig &config)
 {
     float remaining = seconds;
 
     while (remaining > 0.0f)
     {
         bool targetsWall = (move.target <= 0) ||
-                           (move.target >= (long)GAMEPLAY_AREA_Y);
+                           (move.target >= (long)config.gameplayAreaY);
 
         // A non-wall target is the far end line, which the ball never
         // reaches because the paddle intercepts it first.
@@ -46,7 +46,7 @@ float advanceBallY(AxisMove &move, float seconds)
         // maximum speed stays the same.
         move.pos = (float)move.target;
         move.vel = 0.0f;
-        move.target = (move.target <= 0) ? (long)GAMEPLAY_AREA_Y : 0;
+        move.target = (move.target <= 0) ? (long)config.gameplayAreaY : 0;
 
         if (used <= 0.0f)
         {
@@ -147,7 +147,8 @@ float advanceAxis(AxisMove &move, float seconds, bool *done)
     return elapsed;
 }
 
-bool predictBallYAtContact(Ball *ball, long contactX, float *yOut)
+bool predictBallYAtContact(Ball *ball, long contactX, float *yOut,
+                           const PongConfig &config)
 {
     if (ball == nullptr || yOut == nullptr)
     {
@@ -166,7 +167,7 @@ bool predictBallYAtContact(Ball *ball, long contactX, float *yOut)
         (float)xStepper->currentPosition(),
         xStepper->speed(),
         xStepper->maxSpeed(),
-        (float)BALL_ACCELERATION,
+        (float)config.ballAcceleration,
         xStepper->targetPosition()
     };
 
@@ -174,7 +175,7 @@ bool predictBallYAtContact(Ball *ball, long contactX, float *yOut)
         (float)yStepper->currentPosition(),
         yStepper->speed(),
         yStepper->maxSpeed(),
-        (float)BALL_ACCELERATION,
+        (float)config.ballAcceleration,
         yStepper->targetPosition()
     };
 
@@ -232,14 +233,14 @@ bool predictBallYAtContact(Ball *ball, long contactX, float *yOut)
         const float stopDistance = (x.vel * x.vel) / (2.0f * x.accel);
         if (remaining <= stopDistance)
         {
-            advanceBallY(y, fabsf(x.vel) / x.accel);
+            advanceBallY(y, fabsf(x.vel) / x.accel, config);
             *yOut = y.pos;
             return true;
         }
 
         bool xDone = false;
         float used = advanceAxis(x, DT, &xDone);
-        advanceBallY(y, used);
+        advanceBallY(y, used, config);
         elapsed += used;
 
         if (xDone)
@@ -251,7 +252,7 @@ bool predictBallYAtContact(Ball *ball, long contactX, float *yOut)
     return false;
 }
 
-float predictBallY(Ball *ball, float seconds)
+float predictBallY(Ball *ball, float seconds, const PongConfig &config)
 {
     PongStepper *stepper = ball->_yStepper;
 
@@ -259,14 +260,14 @@ float predictBallY(Ball *ball, float seconds)
         (float)stepper->currentPosition(),
         stepper->speed(),
         stepper->maxSpeed(),
-        (float)BALL_ACCELERATION,
+        (float)config.ballAcceleration,
         stepper->targetPosition()
     };
 
-    return advanceBallY(move, seconds);
+    return advanceBallY(move, seconds, config);
 }
 
-float predictPaddleY(Paddle *paddle, float seconds)
+float predictPaddleY(Paddle *paddle, float seconds, const PongConfig &config)
 {
     PaddleStepper *stepper = paddle->_stepper;
 
@@ -274,7 +275,7 @@ float predictPaddleY(Paddle *paddle, float seconds)
         (float)stepper->currentPosition(),
         stepper->speed(),
         stepper->maxSpeed(),
-        (float)PADDLE_ACCELERATION,
+        (float)config.paddleAcceleration,
         stepper->targetPosition()
     };
 

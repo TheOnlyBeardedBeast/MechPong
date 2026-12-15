@@ -24,15 +24,20 @@ public:
             ctx.shooter = ctx.lastWinner;
         }
 
+        const PongConfig &cfg = ctx.cfg();
         if (ctx.shooter == Player::Player1)
         {
-            ctx.ball->setposition(GAMEPLAY_AREA_X - BALL_OFFSET,
-                                  (GAMEPLAY_AREA_Y >> 1) + ctx.players[ctx.shooter]->paddle->getCenterRelativePosition());
+            ctx.ball->setposition(
+                cfg.gameplayAreaX - cfg.ballOffset(),
+                (cfg.gameplayAreaY >> 1) +
+                    ctx.players[ctx.shooter]->paddle->getCenterRelativePosition());
         }
         else
         {
-            ctx.ball->setposition(BALL_OFFSET,
-                                  (GAMEPLAY_AREA_Y >> 1) + ctx.players[ctx.shooter]->paddle->getCenterRelativePosition());
+            ctx.ball->setposition(
+                cfg.ballOffset(),
+                (cfg.gameplayAreaY >> 1) +
+                    ctx.players[ctx.shooter]->paddle->getCenterRelativePosition());
         }
     }
 

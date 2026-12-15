@@ -18,7 +18,7 @@ public:
     {
         long x = ctx.ball->getX();
 
-        if (x >= GAMEPLAY_AREA_X || x <= 0)
+        if (x >= ctx.cfg().gameplayAreaX || x <= 0)
         {
             return NULL;
         }

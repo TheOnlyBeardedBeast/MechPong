@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Configuration.hpp>
+#include <PongConfig.hpp>
 #include <PongStepper.hpp>
 #include <Point.hpp>
 #include <Switch.hpp>
@@ -10,7 +10,17 @@ class Ball
 public:
     Point limits;
 
-    void init(size_t stepX, size_t dirX, size_t stepY, size_t dirY);
+    void init(size_t stepX, size_t dirX, size_t stepY, size_t dirY,
+              const PongConfig *config = nullptr);
+
+    const PongConfig &configuration() const
+    {
+        return _config != nullptr ? *_config : defaultPongConfig();
+    }
+
+    /// @brief Re-apply limits, acceleration and speed settings after a runtime
+    /// configuration change.
+    void applyConfiguration();
 
     /// @brief Sets the target position
     /// @param x
@@ -90,7 +100,8 @@ public:
     void increaseSpeed();
     void resetGameSpeed();
 private:
-    int _maxSpeed = SPEED_SCALING ? START_SPEED : MAX_SPEED;
-    // Atari-style 4-bit hit counter; stops at SPEED_COUNTER_MAX.
+    const PongConfig *_config = nullptr;
+    int _maxSpeed = 0;
+    // Atari-style 4-bit hit counter; stops at speedCounterMax.
     uint8_t _speedCounter = 0;
 };

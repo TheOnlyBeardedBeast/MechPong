@@ -1,17 +1,17 @@
 #include "PongAi.hpp"
 
 #include <math.h>
-#include <Configuration.hpp>
 #include <MotionPredict.hpp>
 #include <Paddle.hpp>
 #include <Player.hpp>
+#include <PongConfig.hpp>
 #include <PongContext.hpp>
 
 namespace
 {
-uint8_t aiSkill()
+uint8_t aiSkill(const PongConfig &config)
 {
-    return AI_SKILL > 100 ? 100 : AI_SKILL;
+    return config.aiSkill > 100 ? 100 : config.aiSkill;
 }
 } // namespace
 
@@ -21,16 +21,17 @@ void PongAi::reset()
     _hasUpdated = false;
 }
 
-uint32_t PongAi::updateIntervalMs() const
+uint32_t PongAi::updateIntervalMs(const PongConfig &config) const
 {
     // Skill 100 polls every 5 ms; skill 0 polls every 45 ms.
-    return 5 + ((100u - (uint32_t)aiSkill()) * 40u) / 100u;
+    return 5 + ((100u - (uint32_t)aiSkill(config)) * 40u) / 100u;
 }
 
-int32_t PongAi::aimOffset(uint32_t nowMs) const
+int32_t PongAi::aimOffset(const PongConfig &config, uint32_t nowMs) const
 {
-    const int32_t skill = (int32_t)aiSkill();
-    const int32_t hitZone = (int32_t)(PADDLE_WIDTH_HALF + BALL_WIDTH_HALF);
+    const int32_t skill = (int32_t)aiSkill(config);
+    const int32_t hitZone = (int32_t)(config.paddleWidthHalf() +
+                                      config.ballWidthHalf());
     const int32_t maxError = ((100 - skill) * hitZone) / 100;
 
     if (maxError <= 0)
@@ -75,9 +76,11 @@ void PongAi::update(PongContext &ctx, GameState state)
         return;
     }
 
+    const PongConfig &config = ctx.cfg();
     const uint32_t now = millis();
 
-    if (_hasUpdated && (uint32_t)(now - _lastUpdateMs) < updateIntervalMs())
+    if (_hasUpdated &&
+        (uint32_t)(now - _lastUpdateMs) < updateIntervalMs(config))
     {
         return;
     }
@@ -96,32 +99,35 @@ void PongAi::update(PongContext &ctx, GameState state)
     {
         // Center the paddle before the serve. When the AI is the server, the
         // ball's alignment subscription follows the paddle to the center too.
-        paddle->futureTarget = PADDLE_CENTER;
+        paddle->futureTarget = config.paddleCenter();
         return;
     }
 
     const long contactX = (aiSide == (int)Player::Player1)
-                              ? (long)(GAMEPLAY_AREA_X - BALL_SHOOT_OFFSET)
-                              : (long)BALL_SHOOT_OFFSET;
+                              ? (long)(config.gameplayAreaX -
+                                       config.ballShootOffset())
+                              : (long)config.ballShootOffset();
 
     float predictedY = 0.0f;
 
-    if (!MotionPredict::predictBallYAtContact(ctx.ball, contactX, &predictedY))
+    if (!MotionPredict::predictBallYAtContact(ctx.ball, contactX,
+                                              &predictedY, config))
     {
         // The ball is heading away from this paddle; wait near the center.
-        paddle->futureTarget = PADDLE_CENTER;
+        paddle->futureTarget = config.paddleCenter();
         return;
     }
 
-    const float skill = (float)aiSkill() / 100.0f;
+    const float skill = (float)aiSkill(config) / 100.0f;
     const float currentY = (float)ctx.ball->getY();
     const float aimY = currentY + (predictedY - currentY) * skill;
 
-    // Paddle::tryShoot computes relative = ballY - paddleY - BALL_WIDTH.
+    // Paddle::tryShoot computes relative = ballY - paddleY - ballWidth.
     // Targeting the predicted ball with a small offset therefore produces a
     // controlled return angle; the offset range grows as skill drops.
-    long target = (long)lroundf(aimY) - (long)BALL_WIDTH - aimOffset(now);
-    target = constrain(target, 0L, (long)PADDLE_LIMIT);
+    long target = (long)lroundf(aimY) - (long)config.ballWidth -
+                  aimOffset(config, now);
+    target = constrain(target, 0L, (long)config.paddleLimit);
 
     paddle->futureTarget = target;
 }

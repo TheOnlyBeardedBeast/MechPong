@@ -54,19 +54,40 @@ void Paddle::initializeEncoder(int A, int B)
     this->_pinB = B;
 }
 
-void Paddle::initializeStepper(int step, int dir)
+void Paddle::initializeStepper(int step, int dir, const PongConfig *config)
 {
+    this->_config = config != nullptr ? config : &defaultPongConfig();
+    const PongConfig &cfg = configuration();
+
     pinMode(step, OUTPUT);
     pinMode(dir, OUTPUT);
 
-    this->_stepper = new PaddleStepper(step, dir);
-    this->_stepper->setMaxSpeed(PADDLE_MAX_SPEED);
-    this->_stepper->setAcceleration(PADDLE_ACCELERATION);
+    this->_stepper = new PaddleStepper(step, dir, this->_config);
+    this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed);
+    this->_stepper->setAcceleration(cfg.paddleAcceleration);
+}
+
+void Paddle::applyConfiguration()
+{
+    if (this->_config == nullptr || this->_stepper == NULL)
+    {
+        return;
+    }
+
+    const PongConfig &cfg = configuration();
+    const long clampedTarget = constrain((long)this->futureTarget,
+                                         0L,
+                                         (long)cfg.paddleLimit);
+    this->futureTarget = clampedTarget;
+
+    this->_stepper->setPositionLimits(0, cfg.paddleLimit);
+    this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed);
+    this->_stepper->setAcceleration(cfg.paddleAcceleration);
 }
 
 void Paddle::center()
 {
-    this->_stepper->moveTo(PADDLE_CENTER);
+    this->_stepper->moveTo(this->configuration().paddleCenter());
 }
 
 void Paddle::stop()
@@ -89,13 +110,15 @@ int Paddle::readB()
 void Paddle::increment()
 {
     long next = this->futureTarget + 1;
-    this->futureTarget = constrain(next, 0L, (long)PADDLE_LIMIT);
+    this->futureTarget = constrain(next, 0L,
+                                   (long)this->configuration().paddleLimit);
 }
 
 void Paddle::decrement()
 {
     long next = this->futureTarget - 1;
-    this->futureTarget = constrain(next, 0L, (long)PADDLE_LIMIT);
+    this->futureTarget = constrain(next, 0L,
+                                   (long)this->configuration().paddleLimit);
 }
 
 void Paddle::setEncoderEnabled(int side, bool enabled)
@@ -121,7 +144,7 @@ long Paddle::getPosition()
 
 long Paddle::getCenterRelativePosition()
 {
-    return this->getPosition() - PADDLE_CENTER;
+    return this->getPosition() - this->configuration().paddleCenter();
 }
 
 bool Paddle::needsToMove()
@@ -323,15 +346,17 @@ bool Paddle::calibrate()
         {p2->_stepper, p2->limitSwitch},
     };
 
-    if (!Homing::homeAxes(axes, 2))
+    const PongConfig &cfg = p1->configuration();
+    if (!Homing::homeAxes(axes, 2, cfg))
     {
         return false;
     }
 
     // Home positions are shared with the Wokwi display chip through
-    // PongGeometry.h. setCurrentPosition() resets the jog speed as well.
-    p1->_stepper->setCurrentPosition(PONG_PADDLE_HOME_POS);
-    p2->_stepper->setCurrentPosition(PONG_PADDLE_HOME_POS);
+    // PongGeometry.h by default and derived from the active geometry config.
+    // setCurrentPosition() resets the jog speed as well.
+    p1->_stepper->setCurrentPosition(cfg.paddleHomePos());
+    p2->_stepper->setCurrentPosition(p2->configuration().paddleHomePos());
     Paddle::calibrated = true;
     return true;
 }
@@ -341,8 +366,8 @@ void Paddle::centerAll()
     Paddle *p1 = Paddle::instances[0];
     Paddle *p2 = Paddle::instances[1];
 
-    p1->_stepper->moveTo(PADDLE_CENTER);
-    p2->_stepper->moveTo(PADDLE_CENTER);
+    p1->_stepper->moveTo(p1->configuration().paddleCenter());
+    p2->_stepper->moveTo(p2->configuration().paddleCenter());
     sleep_ms(1);
 }
 
@@ -453,8 +478,10 @@ void Paddle::detachPaddles()
 
 void Paddle::quickStop()
 {
-    Paddle::instances[0]->_stepper->setAcceleration(PADDLE_ACCELERATION << 2);
-    Paddle::instances[1]->_stepper->setAcceleration(PADDLE_ACCELERATION << 2);
+    Paddle::instances[0]->_stepper->setAcceleration(
+        Paddle::instances[0]->configuration().paddleAcceleration << 2);
+    Paddle::instances[1]->_stepper->setAcceleration(
+        Paddle::instances[1]->configuration().paddleAcceleration << 2);
 
     Paddle::instances[0]->_stepper->stop();
     Paddle::instances[1]->_stepper->stop();
@@ -462,8 +489,10 @@ void Paddle::quickStop()
 
 void Paddle::resetAcceleration()
 {
-    Paddle::instances[0]->_stepper->setAcceleration(PADDLE_ACCELERATION);
-    Paddle::instances[1]->_stepper->setAcceleration(PADDLE_ACCELERATION);
+    Paddle::instances[0]->_stepper->setAcceleration(
+        Paddle::instances[0]->configuration().paddleAcceleration);
+    Paddle::instances[1]->_stepper->setAcceleration(
+        Paddle::instances[1]->configuration().paddleAcceleration);
 }
 
 // ---------------------------------------------------------------------------
@@ -478,19 +507,23 @@ void Paddle::resetAcceleration()
 
 byte Paddle::tryShoot(Ball *ball)
 {
-    float tHit = fabsf(ball->_xStepper->speed()) / (float)BALL_ACCELERATION;
+    const PongConfig &cfg = this->configuration();
+    float tHit = fabsf(ball->_xStepper->speed()) /
+                 (float)cfg.ballAcceleration;
 
     if (tHit <= 0.0f)
     {
         return 0;
     }
 
-    const long hitzone = PADDLE_WIDTH_HALF + BALL_WIDTH_HALF;
+    const long paddleHalf = (long)cfg.paddleWidthHalf();
+    const long hitzone = paddleHalf + (long)cfg.ballWidthHalf();
 
-    long ballPos = (long)round(MotionPredict::predictBallY(ball, tHit)) -
-                   (GAMEPLAY_AREA_Y >> 1);
-    long paddlePos = (long)round(MotionPredict::predictPaddleY(this, tHit)) -
-                     PADDLE_CENTER;
+    long ballPos = (long)round(MotionPredict::predictBallY(ball, tHit, cfg)) -
+                   (cfg.gameplayAreaY >> 1);
+    long paddlePos =
+        (long)round(MotionPredict::predictPaddleY(this, tHit, cfg)) -
+        cfg.paddleCenter();
 
     long relativePosition = ballPos - paddlePos;
 
@@ -499,11 +532,9 @@ byte Paddle::tryShoot(Ball *ball)
         return 0;
     }
 
-    relativePosition = constrain(relativePosition,
-                                 -(long)PADDLE_WIDTH_HALF,
-                                 (long)PADDLE_WIDTH_HALF);
+    relativePosition = constrain(relativePosition, -paddleHalf, paddleHalf);
 
     return round(map(relativePosition,
-                     -(long)PADDLE_WIDTH_HALF, (long)PADDLE_WIDTH_HALF,
-                     MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * 5;
+                     -paddleHalf, paddleHalf,
+                     MIN_ANGLE_MUL, MAX_ANGLE_MUL)) * ANGLE_STEP;
 }

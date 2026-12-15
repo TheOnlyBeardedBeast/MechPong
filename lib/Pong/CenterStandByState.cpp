@@ -18,8 +18,8 @@ public:
     void enter(PongContext &ctx) override
     {
         ctx.score.resetScore();
-        Paddle::instances[0]->_stepper->moveTo(PADDLE_CENTER);
-        Paddle::instances[1]->_stepper->moveTo(PADDLE_CENTER);
+        Paddle::instances[0]->_stepper->moveTo(ctx.cfg().paddleCenter());
+        Paddle::instances[1]->_stepper->moveTo(ctx.cfg().paddleCenter());
 
         ctx.ball->center();
     }

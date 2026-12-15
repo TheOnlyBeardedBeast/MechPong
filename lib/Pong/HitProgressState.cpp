@@ -18,13 +18,14 @@ public:
     {
         long y = ctx.ball->getY();
         long yTarget = ctx.ball->_yStepper->targetPosition();
+        const long areaY = (long)ctx.cfg().gameplayAreaY;
 
         // Keep the ball bouncing while X brakes onto the contact line. The
         // target-position test makes this a one-shot per wall contact; the
         // flag guards the case where bounce() cannot move the Y target away
         // from the wall (e.g. a perfectly horizontal 90/270 degree bounce).
         bool atWall =
-            (y >= GAMEPLAY_AREA_Y && yTarget >= (long)GAMEPLAY_AREA_Y) ||
+            (y >= areaY && yTarget >= areaY) ||
             (y <= 0 && yTarget <= 0);
 
         if (!atWall)

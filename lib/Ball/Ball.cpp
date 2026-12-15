@@ -1,35 +1,26 @@
 #include <Configuration.hpp>
 #include <Homing.hpp>
+#include <PongConfig.hpp>
 #include <TrigTables.hpp>
 
 #include "Ball.hpp"
 
-int mapAngleToSpeedX(int angle, int spped = MAX_SPEED)
+int mapAngleToSpeedX(int angle, int spped)
 {
     return static_cast<int>((abs(fastSin(angle))) * spped);
 }
 
-int mapAngleToSpeedY(int angle, int spped = MAX_SPEED)
+int mapAngleToSpeedY(int angle, int spped)
 {
     return static_cast<int>((abs(fastCos(angle))) * spped);
 }
 
-// Atari-style 4-bit hit counter decoding: 0-3, 4-7, 8-11 and 12+ select the
-// four speed levels.
-static uint16_t speedForCounter(uint8_t counter)
+void Ball::init(size_t stepX, size_t dirX, size_t stepY, size_t dirY,
+                const PongConfig *config)
 {
-    uint8_t level = counter / 4;
+    this->_config = config != nullptr ? config : &defaultPongConfig();
+    const PongConfig &cfg = configuration();
 
-    if (level >= SPEED_LEVEL_COUNT)
-    {
-        level = SPEED_LEVEL_COUNT - 1;
-    }
-
-    return SPEED_LEVELS[level];
-}
-
-void Ball::init(size_t stepX, size_t dirX, size_t stepY, size_t dirY)
-{
     // pinMode(stepX, OUTPUT);
     pinMode(dirX, OUTPUT);
     // pinMode(stepY, OUTPUT);
@@ -38,10 +29,36 @@ void Ball::init(size_t stepX, size_t dirX, size_t stepY, size_t dirY)
     this->_xStepper = new PongStepper(stepX, dirX);
     this->_yStepper = new PongStepper(stepY, dirY);
 
-    this->_xStepper->setMaxSpeed(MAX_SPEED);
-    this->_yStepper->setMaxSpeed(MAX_SPEED);
-    this->_xStepper->setAcceleration(BALL_ACCELERATION);
-    this->_yStepper->setAcceleration(BALL_ACCELERATION);
+    this->_maxSpeed = cfg.speedScaling ? cfg.startSpeed() : cfg.topSpeed();
+    this->_xStepper->setMaxSpeed(cfg.topSpeed());
+    this->_yStepper->setMaxSpeed(cfg.topSpeed());
+    this->_xStepper->setAcceleration(cfg.ballAcceleration);
+    this->_yStepper->setAcceleration(cfg.ballAcceleration);
+}
+
+void Ball::applyConfiguration()
+{
+    if (this->_config == nullptr || this->_xStepper == NULL ||
+        this->_yStepper == NULL)
+    {
+        return;
+    }
+
+    const PongConfig &cfg = configuration();
+
+    if (_speedCounter > cfg.speedCounterMax)
+    {
+        _speedCounter = cfg.speedCounterMax;
+    }
+
+    _maxSpeed = cfg.speedScaling ? cfg.speedForCounter(_speedCounter)
+                                 : cfg.topSpeed();
+
+    this->_xStepper->setPositionLimits(0, cfg.gameplayAreaX);
+    this->_yStepper->setPositionLimits(0, cfg.gameplayAreaY);
+    this->_xStepper->setAcceleration(cfg.ballAcceleration);
+    this->_yStepper->setAcceleration(cfg.ballAcceleration);
+    this->resetSpeeds();
 }
 
 void Ball::setCurrentPosition(int x, int y)
@@ -74,7 +91,8 @@ Point Ball::getPosition()
 
 long Ball::getCenterRelativePosition()
 {
-    return this->_yStepper->currentPosition() - (GAMEPLAY_AREA_Y >> 1);
+    return this->_yStepper->currentPosition() -
+           (this->configuration().gameplayAreaY >> 1);
 }
 
 bool Ball::calibrate()
@@ -85,8 +103,10 @@ bool Ball::calibrate()
         return false;
     }
 
+    const PongConfig &cfg = this->configuration();
+
     Homing::Axis yAxis = {this->_yStepper, this->limitSwitchY};
-    if (!Homing::homeAxes(&yAxis, 1))
+    if (!Homing::homeAxes(&yAxis, 1, cfg))
     {
         this->_xStepper->setSpeed(0);
         this->_yStepper->setSpeed(0);
@@ -94,7 +114,7 @@ bool Ball::calibrate()
     }
 
     Homing::Axis xAxis = {this->_xStepper, this->limitSwitchX};
-    if (!Homing::homeAxes(&xAxis, 1))
+    if (!Homing::homeAxes(&xAxis, 1, cfg))
     {
         this->_xStepper->setSpeed(0);
         this->_yStepper->setSpeed(0);
@@ -102,9 +122,9 @@ bool Ball::calibrate()
     }
 
     // Home positions are shared with the Wokwi display chip through
-    // PongGeometry.h.
-    this->_xStepper->setCurrentPosition(PONG_BALL_X_HOME_POS);
-    this->_yStepper->setCurrentPosition(PONG_BALL_Y_HOME_POS);
+    // PongGeometry.h by default and derived from the active geometry config.
+    this->_xStepper->setCurrentPosition(cfg.ballXHomePos());
+    this->_yStepper->setCurrentPosition(cfg.ballYHomePos());
     return true;
 }
 
@@ -115,7 +135,8 @@ void Ball::runCenter()
 
 void Ball::center()
 {
-    this->setposition(GAMEPLAY_AREA_X >> 1, GAMEPLAY_AREA_Y >> 1);
+    const PongConfig &cfg = this->configuration();
+    this->setposition(cfg.gameplayAreaX >> 1, cfg.gameplayAreaY >> 1);
 }
 
 bool Ball::needsToMove()
@@ -134,7 +155,8 @@ void Ball::bounce()
     // ball on the wall. Nudge it back into the playfield.
     if (fastCos(angle) == 0.0f)
     {
-        bool atFarWall = this->getY() >= GAMEPLAY_AREA_Y;
+        const PongConfig &cfg = this->configuration();
+        bool atFarWall = this->getY() >= cfg.gameplayAreaY;
 
         if (angle == 90)
         {
@@ -161,16 +183,17 @@ void Ball::shootAngle(float angleRadians, bool isBounce)
 {
     (void)angleRadians; // The angle is kept in lastAngle as an integer degree.
 
+    const PongConfig &cfg = this->configuration();
     Point ballPos = this->getPosition();
 
     // if(this->lastAngle == 90){
     //     this->_xStepper->setMaxSpeed(mapAngleToSpeedX(this->lastAngle));
-    //     this->_xStepper->moveTo(ballPos.x == GAMEPLAY_AREA_X ? 0 : GAMEPLAY_AREA_X);
+    //     this->_xStepper->moveTo(ballPos.x == cfg.gameplayAreaX ? 0 : cfg.gameplayAreaX);
 
     //     return;
     // }
 
-    if ((ballPos.y == GAMEPLAY_AREA_Y &&
+    if ((ballPos.y == cfg.gameplayAreaY &&
          (this->lastAngle < 90 || this->lastAngle > 270)) ||
         (ballPos.y == 0 &&
          (this->lastAngle > 90 && this->lastAngle < 270)))
@@ -184,23 +207,23 @@ void Ball::shootAngle(float angleRadians, bool isBounce)
     bool horizontalModifier = dy >= 0;
     bool verticalModifier = dx >= 0;
 
-    double a = horizontalModifier ? GAMEPLAY_AREA_Y - ballPos.y : ballPos.y;
-    double o = verticalModifier ? GAMEPLAY_AREA_X - ballPos.x : ballPos.x;
+    double a = horizontalModifier ? cfg.gameplayAreaY - ballPos.y : ballPos.y;
+    double o = verticalModifier ? cfg.gameplayAreaX - ballPos.x : ballPos.x;
 
     double ty = a / dy;
     double tx = o / dx;
 
     double t = min(abs(ty), abs(tx));
 
-    // int newX = constrain(ballPos.x + round(dx * t), 0, GAMEPLAY_AREA_X);
-    int newY = constrain(ballPos.y + round(dy * t), 0, GAMEPLAY_AREA_Y);
+    // int newX = constrain(ballPos.x + round(dx * t), 0, cfg.gameplayAreaX);
+    int newY = constrain(ballPos.y + round(dy * t), 0, cfg.gameplayAreaY);
 
     this->_xStepper->setMaxSpeed(mapAngleToSpeedX(this->lastAngle,this->_maxSpeed));
     this->_yStepper->setMaxSpeed(mapAngleToSpeedY(this->lastAngle,this->_maxSpeed));
 
     if (!isBounce)
     {
-        this->_xStepper->moveTo(verticalModifier ? GAMEPLAY_AREA_X : 0);
+        this->_xStepper->moveTo(verticalModifier ? cfg.gameplayAreaX : 0);
     }
     this->_yStepper->moveTo(newY);
 }
@@ -219,7 +242,7 @@ void Ball::resetSpeeds()
 {
     // Apply the current game speed to both axes. This also replaces a zero
     // component speed left by a horizontal/vertical shot, and restores the
-    // slow START_SPEED after resetGameSpeed() has reset a goal.
+    // starting speed after resetGameSpeed() has reset a goal.
     this->_xStepper->setMaxSpeed(this->_maxSpeed);
     this->_yStepper->setMaxSpeed(this->_maxSpeed);
 }
@@ -272,23 +295,26 @@ Ball::~Ball()
 
 void Ball::increaseSpeed()
 {
-    if (!SPEED_SCALING)
+    const PongConfig &cfg = this->configuration();
+
+    if (!cfg.speedScaling)
     {
         return;
     }
 
-    // Advance the Atari-style 4-bit hit counter, stopping at 12 so the top
-    // speed level cannot be exceeded.
-    if (_speedCounter < SPEED_COUNTER_MAX)
+    // Advance the Atari-style 4-bit hit counter, stopping at speedCounterMax
+    // so the top speed level cannot be exceeded.
+    if (_speedCounter < cfg.speedCounterMax)
     {
         _speedCounter++;
     }
 
-    this->_maxSpeed = speedForCounter(_speedCounter);
+    this->_maxSpeed = cfg.speedForCounter(_speedCounter);
 }
 
 void Ball::resetGameSpeed()
 {
+    const PongConfig &cfg = this->configuration();
     _speedCounter = 0;
-    this->_maxSpeed = SPEED_SCALING ? START_SPEED : MAX_SPEED;
+    this->_maxSpeed = cfg.speedScaling ? cfg.startSpeed() : cfg.topSpeed();
 }

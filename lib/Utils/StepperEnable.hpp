@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdint.h>
+
 /// @brief Shared enable/disable control for all stepper motor drivers.
 ///
 /// All MechPong drivers share one active-level enable line on
@@ -12,9 +14,9 @@ void begin();
 
 /// @brief Enable or disable the stepper drivers.
 ///
-/// Enabling waits STEPPER_ENABLE_SETTLE_MS so the drivers are ready before
-/// the next step command. Calling with the current state is a no-op.
-void setEnabled(bool enabled);
+/// Enabling waits settleMs so the drivers are ready before the next step
+/// command. Calling with the current state is a no-op.
+void setEnabled(bool enabled, uint16_t settleMs);
 
 /// @brief Current commanded enable state.
 bool isEnabled();

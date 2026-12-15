@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <GameState.hpp>
 
+struct PongConfig;
+
 /// @brief On-board status LED patterns.
 namespace StatusLed
 {
@@ -13,7 +15,7 @@ namespace StatusLed
     void update(GameState state, bool aiMatch, uint32_t nowMs);
 
     /// @brief Show hold progress while a standby button is held.
-    void holdProgress(uint32_t heldMs);
+    void holdProgress(uint32_t heldMs, const PongConfig &config);
 
     /// @brief Short blocking error pattern for a failed calibration.
     void error();

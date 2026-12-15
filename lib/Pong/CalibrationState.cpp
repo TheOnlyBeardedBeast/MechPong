@@ -4,18 +4,18 @@
 #include "StatusLed.hpp"
 
 #include <Arduino.h>
-#include <Configuration.hpp>
 #include <Paddle.hpp>
+#include <PongConfig.hpp>
 
 namespace
 {
-bool waitForPaddles()
+bool waitForPaddles(uint32_t timeoutMs)
 {
     const uint32_t startedAt = millis();
 
     while (Paddle::isRunning())
     {
-        if ((uint32_t)(millis() - startedAt) >= CALIBRATION_TIMEOUT_MS)
+        if ((uint32_t)(millis() - startedAt) >= timeoutMs)
         {
             Paddle::quickStop();
             return false;
@@ -26,13 +26,13 @@ bool waitForPaddles()
     return true;
 }
 
-bool waitForBall(Ball *ball)
+bool waitForBall(Ball *ball, uint32_t timeoutMs)
 {
     const uint32_t startedAt = millis();
 
     while (ball->isRunning())
     {
-        if ((uint32_t)(millis() - startedAt) >= CALIBRATION_TIMEOUT_MS)
+        if ((uint32_t)(millis() - startedAt) >= timeoutMs)
         {
             ball->stop();
             return false;
@@ -58,6 +58,8 @@ PongState *CalibrationState::run(PongContext &ctx)
 {
     StatusLed::set(true);
 
+    const uint32_t timeoutMs = ctx.cfg().calibrationTimeoutMs;
+
     if (!Paddle::calibrate())
     {
         ctx.calibrationFault = true;
@@ -68,7 +70,7 @@ PongState *CalibrationState::run(PongContext &ctx)
 
     Paddle::centerAll();
 
-    if (!waitForPaddles())
+    if (!waitForPaddles(timeoutMs))
     {
         ctx.calibrationFault = true;
         StatusLed::error();
@@ -87,7 +89,7 @@ PongState *CalibrationState::run(PongContext &ctx)
 
     ctx.ball->center();
 
-    if (!waitForBall(ctx.ball))
+    if (!waitForBall(ctx.ball, timeoutMs))
     {
         ctx.calibrationFault = true;
         StatusLed::error();

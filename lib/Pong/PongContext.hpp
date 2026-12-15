@@ -4,6 +4,7 @@
 #include <Paddle.hpp>
 #include <Player.hpp>
 #include <PongAi.hpp>
+#include <PongConfig.hpp>
 #include <PongPlayer.hpp>
 #include <ScoreBoard.hpp>
 #include <WavTrigger.hpp>
@@ -15,6 +16,12 @@ struct PongContext
     PongPlayer *players[2] = {NULL, NULL};
     ScoreBoard score;
     WavTrigger *sound = NULL;
+    const PongConfig *config = nullptr;
+
+    const PongConfig &cfg() const
+    {
+        return config != nullptr ? *config : defaultPongConfig();
+    }
 
     Player lastWinner = Player::NOONE;
     Player shooter = Player::NOONE;

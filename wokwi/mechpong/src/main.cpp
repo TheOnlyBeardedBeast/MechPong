@@ -136,9 +136,10 @@ void autoPaddles()
         offset = waveOffset;
     }
 
-    long target = constrain(ballY - (long)BALL_WIDTH + offset,
+    const PongConfig &cfg = game->configuration();
+    long target = constrain(ballY - (long)cfg.ballWidth + offset,
                             0L,
-                            (long)PADDLE_LIMIT);
+                            (long)cfg.paddleLimit);
 
     for (int i = 0; i < 2; i++)
     {

@@ -10,8 +10,17 @@
 #include <StepperEnable.hpp>
 #include <Switch.hpp>
 
-Pong::Pong()
+Pong::Pong() : Pong(defaultPongConfig())
 {
+}
+
+Pong::Pong(const PongConfig &config) : _config(config)
+{
+    if (!this->_config.isValid())
+    {
+        this->_config = defaultPongConfig();
+    }
+
     StatusLed::begin();
     StepperEnable::begin();
     Paddle::initialize();
@@ -24,9 +33,11 @@ Pong::Pong()
 
     uint stepOffset = (uint)pio_add_program(pio0, pulseProgram());
 
+    const PongConfig &cfg = this->_config;
+
     this->ball = new Ball();
-    this->ball->init(18, 19, 21, 20);
-    this->ball->_xStepper->setCurrentPosition(-BALL_WIDTH_HALF);
+    this->ball->init(18, 19, 21, 20, &this->_config);
+    this->ball->_xStepper->setCurrentPosition(-(long)cfg.ballWidthHalf());
     this->ball->limitSwitchX = new Switch(26);
     this->ball->limitSwitchY = new Switch(22);
 
@@ -35,26 +46,26 @@ Pong::Pong()
 
     // Hard travel targets. setCurrentPosition() is still allowed outside
     // these bounds so post-homing offsets can be represented.
-    this->ball->_xStepper->setPositionLimits(0, GAMEPLAY_AREA_X);
-    this->ball->_yStepper->setPositionLimits(0, GAMEPLAY_AREA_Y);
+    this->ball->_xStepper->setPositionLimits(0, cfg.gameplayAreaX);
+    this->ball->_yStepper->setPositionLimits(0, cfg.gameplayAreaY);
 
     Paddle *paddle0 = new Paddle();
-    paddle0->initializeStepper(4, 5);
+    paddle0->initializeStepper(4, 5, &this->_config);
     paddle0->initializeEncoder(1, 0);
-    paddle0->_stepper->setCurrentPosition(-BALL_WIDTH);
+    paddle0->_stepper->setCurrentPosition(-(long)cfg.ballWidth);
     paddle0->_stepper->initStepPio(pio0, 2, stepOffset);
-    paddle0->_stepper->setPositionLimits(0, PADDLE_LIMIT);
+    paddle0->_stepper->setPositionLimits(0, cfg.paddleLimit);
     paddle0->limitSwitch = new Switch(3);
 
     Switch *player0Button = new Switch(2);
     PongPlayer *player0 = new PongPlayer(paddle0, player0Button, player0Button);
 
     Paddle *paddle1 = new Paddle();
-    paddle1->initializeStepper(10, 11);
+    paddle1->initializeStepper(10, 11, &this->_config);
     paddle1->initializeEncoder(14, 15);
-    paddle1->_stepper->setCurrentPosition(-BALL_WIDTH);
+    paddle1->_stepper->setCurrentPosition(-(long)cfg.ballWidth);
     paddle1->_stepper->initStepPio(pio0, 3, stepOffset);
-    paddle1->_stepper->setPositionLimits(0, PADDLE_LIMIT);
+    paddle1->_stepper->setPositionLimits(0, cfg.paddleLimit);
     paddle1->limitSwitch = new Switch(12);
 
     Switch *player1Button = new Switch(13);
@@ -67,6 +78,7 @@ Pong::Pong()
     this->ctx.players[0] = player0;
     this->ctx.players[1] = player1;
     this->ctx.sound = sound;
+    this->ctx.config = &this->_config;
 
     this->state = &standByState();
     this->gameState = this->state->id();
@@ -78,10 +90,37 @@ bool Pong::isAiControlled(int side) const
     return this->ctx.isAiControlled(side);
 }
 
+bool Pong::applyConfiguration(const PongConfig &config)
+{
+    if (!config.isValid())
+    {
+        return false;
+    }
+
+    this->_config = config;
+
+    if (this->ball != NULL)
+    {
+        this->ball->applyConfiguration();
+    }
+
+    for (int i = 0; i < 2; i++)
+    {
+        if (this->ctx.players[i] != NULL &&
+            this->ctx.players[i]->paddle != NULL)
+        {
+            this->ctx.players[i]->paddle->applyConfiguration();
+        }
+    }
+
+    return true;
+}
+
 void Pong::run()
 {
     // Only standby is idle; any other state may move an axis.
-    StepperEnable::setEnabled(this->gameState != GameState::STAND_BY);
+    StepperEnable::setEnabled(this->gameState != GameState::STAND_BY,
+                              this->_config.stepperEnableSettleMs);
 
     if (this->ctx.hasAi())
     {
@@ -96,7 +135,8 @@ void Pong::run()
         this->state = next;
         this->gameState = next->id();
         next->enter(this->ctx);
-        StepperEnable::setEnabled(this->gameState != GameState::STAND_BY);
+        StepperEnable::setEnabled(this->gameState != GameState::STAND_BY,
+                                  this->_config.stepperEnableSettleMs);
     }
 
     const uint32_t now = millis();

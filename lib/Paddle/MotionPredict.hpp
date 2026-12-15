@@ -2,6 +2,7 @@
 
 class Ball;
 class Paddle;
+struct PongConfig;
 
 /// @brief Shared stepper motion prediction used by collision handling and AI.
 namespace MotionPredict
@@ -24,11 +25,12 @@ float advanceAxis(AxisMove &move, float seconds, bool *done = nullptr);
 
 /// @brief Ball Y at the moment its X axis reaches the paddle contact line.
 /// @return false when the ball is not approaching contactX.
-bool predictBallYAtContact(Ball *ball, long contactX, float *yOut);
+bool predictBallYAtContact(Ball *ball, long contactX, float *yOut,
+                           const PongConfig &config);
 
 /// @brief Ball Y after advancing the ball's motion for 'seconds'.
-float predictBallY(Ball *ball, float seconds);
+float predictBallY(Ball *ball, float seconds, const PongConfig &config);
 
 /// @brief Paddle Y after advancing the paddle's motion for 'seconds'.
-float predictPaddleY(Paddle *paddle, float seconds);
+float predictPaddleY(Paddle *paddle, float seconds, const PongConfig &config);
 } // namespace MotionPredict
