@@ -7,11 +7,13 @@
 #include <Arduino.h>
 #include <Configuration.hpp>
 #include <Pulse.hpp>
+#include <StepperEnable.hpp>
 #include <Switch.hpp>
 
 Pong::Pong()
 {
     StatusLed::begin();
+    StepperEnable::begin();
     Paddle::initialize();
 
     // GPIO 27 and 28 cant be used as input
@@ -78,6 +80,9 @@ bool Pong::isAiControlled(int side) const
 
 void Pong::run()
 {
+    // Only standby is idle; any other state may move an axis.
+    StepperEnable::setEnabled(this->gameState != GameState::STAND_BY);
+
     if (this->ctx.hasAi())
     {
         const GameState state = this->gameState;
@@ -91,6 +96,7 @@ void Pong::run()
         this->state = next;
         this->gameState = next->id();
         next->enter(this->ctx);
+        StepperEnable::setEnabled(this->gameState != GameState::STAND_BY);
     }
 
     const uint32_t now = millis();

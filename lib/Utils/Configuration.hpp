@@ -18,6 +18,13 @@ const uint8_t MICRO_STEP = PONG_MICRO_STEP;
 constexpr uint16_t CALIBRATION_HOLD_MS = 1000;
 constexpr uint16_t AI_HOLD_MS = 3000;
 
+// Shared stepper driver enable output (all DM542T ENA inputs are driven from
+// this one GPIO). Active-low by default; set STEPPER_ENABLE_ACTIVE_HIGH to
+// true if the carrier board enables the drivers with a logic high level.
+constexpr uint8_t STEPPER_ENABLE_PIN = 8;
+constexpr bool STEPPER_ENABLE_ACTIVE_HIGH = false;
+constexpr uint16_t STEPPER_ENABLE_SETTLE_MS = 5;
+
 // Homing safety: abort a calibration run if a limit switch is not reached
 // within this time. The machine then stays in standby and refuses to start a
 // match until a calibration completes successfully.

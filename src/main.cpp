@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <Pong.hpp>
 #include <StepperBase.hpp>
+#include <StepperEnable.hpp>
 #include <TrigTables.hpp>
 
 Pong *game;
@@ -8,6 +9,8 @@ Pong *game;
 volatile bool initialized = false;
 
 void setup() {
+  // Keep the motor drivers disabled during boot and while waiting in standby.
+  StepperEnable::begin();
   initTrigTables();
 
   sleep_ms(1000);
