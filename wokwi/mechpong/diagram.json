@@ -64,46 +64,6 @@
       }
     },
     {
-      "type": "wokwi-pushbutton",
-      "id": "homeX",
-      "top": 760,
-      "left": 340,
-      "attrs": {
-        "color": "green",
-        "label": "X home"
-      }
-    },
-    {
-      "type": "wokwi-pushbutton",
-      "id": "homeY",
-      "top": 830,
-      "left": 340,
-      "attrs": {
-        "color": "green",
-        "label": "Y home"
-      }
-    },
-    {
-      "type": "wokwi-pushbutton",
-      "id": "homeP1",
-      "top": 900,
-      "left": 340,
-      "attrs": {
-        "color": "green",
-        "label": "P1 home"
-      }
-    },
-    {
-      "type": "wokwi-pushbutton",
-      "id": "homeP2",
-      "top": 970,
-      "left": 340,
-      "attrs": {
-        "color": "green",
-        "label": "P2 home"
-      }
-    },
-    {
       "type": "wokwi-gnd",
       "id": "gnd",
       "top": 1060,
@@ -263,32 +223,8 @@
       []
     ],
     [
-      "homeX:2.l",
-      "gnd:GND",
-      "black",
-      []
-    ],
-    [
-      "homeX:1.r",
-      "pico:GP26",
-      "green",
-      []
-    ],
-    [
       "pico:GP26",
       "display:BALL_X_HOME",
-      "green",
-      []
-    ],
-    [
-      "homeY:2.l",
-      "gnd:GND",
-      "black",
-      []
-    ],
-    [
-      "homeY:1.r",
-      "pico:GP22",
       "green",
       []
     ],
@@ -299,32 +235,8 @@
       []
     ],
     [
-      "homeP1:2.l",
-      "gnd:GND",
-      "black",
-      []
-    ],
-    [
-      "homeP1:1.r",
-      "pico:GP3",
-      "green",
-      []
-    ],
-    [
       "pico:GP3",
       "display:PADDLE1_HOME",
-      "green",
-      []
-    ],
-    [
-      "homeP2:2.l",
-      "gnd:GND",
-      "black",
-      []
-    ],
-    [
-      "homeP2:1.r",
-      "pico:GP12",
       "green",
       []
     ],

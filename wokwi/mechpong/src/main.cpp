@@ -166,9 +166,6 @@ void setup()
     // 0 instead of the production setup1()/loop1() pair.
     StepperBase::enablePioIrq();
 
-    pinMode(LED_BUILTIN, OUTPUT);
-    digitalWrite(LED_BUILTIN, HIGH);
-
     lastState = game->gameState;
     lastActionMs = millis();
 

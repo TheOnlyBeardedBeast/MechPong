@@ -1,28 +1,33 @@
-// MechPong playfield visualizer.
+// MechPong playfield visualizer and endstop simulator.
 //
 // A Wokwi custom chip with a framebuffer display. It watches the four
 // STEP/DIR pairs of the machine and integrates the step pulses into axis
-// positions. The limit switch inputs re-home the matching axis so the display
-// stays aligned after calibration.
+// positions. It also emulates the four active-low home limit switches: when an
+// axis reaches its home coordinate, its HOME output is pulled low until the
+// axis moves back away from the endstop. This lets the real firmware's
+// multi-pass homing run unmodified in the simulator.
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include "wokwi-api.h"
 
-// Must match lib/Utils/Configuration.hpp (MICRO_STEP = 2).
-#define GAMEPLAY_AREA_X 2760
-#define GAMEPLAY_AREA_Y 2200
-#define PADDLE_LIMIT 2040
-#define PADDLE_CENTER 1020
-#define PADDLE_WIDTH 320
-#define BALL_WIDTH 80
-#define BALL_WIDTH_HALF 40
+// Shared with lib/Utils/Configuration.hpp so the display always matches the
+// firmware geometry.
+#include "../../../lib/Utils/PongGeometry.h"
+
+#define GAMEPLAY_AREA_X PONG_GAMEPLAY_AREA_X
+#define GAMEPLAY_AREA_Y PONG_GAMEPLAY_AREA_Y
+#define PADDLE_LIMIT PONG_PADDLE_LIMIT
+#define PADDLE_CENTER PONG_PADDLE_CENTER
+#define PADDLE_WIDTH PONG_PADDLE_WIDTH
+#define BALL_WIDTH PONG_BALL_WIDTH
+#define BALL_WIDTH_HALF PONG_BALL_WIDTH_HALF
 
 // Firmware positions after homing (see Ball::calibrate/Paddle::calibrate).
-#define BALL_X_HOME_POS (-BALL_WIDTH_HALF)
-#define BALL_Y_HOME_POS (-(BALL_WIDTH_HALF >> 1))
-#define PADDLE_HOME_POS (-(BALL_WIDTH + (BALL_WIDTH_HALF >> 2)))
+#define BALL_X_HOME_POS PONG_BALL_X_HOME_POS
+#define BALL_Y_HOME_POS PONG_BALL_Y_HOME_POS
+#define PADDLE_HOME_POS PONG_PADDLE_HOME_POS
 
 #define DISPLAY_WIDTH 320
 
@@ -52,6 +57,7 @@ typedef struct
     pin_t home;
     int32_t position;
     int32_t home_position;
+    bool home_pressed;
     const char *name;
 } axis_t;
 
@@ -171,6 +177,34 @@ static int paddle_height_px(void)
     return (PADDLE_WIDTH * (PLAY_BOTTOM - PLAY_TOP)) / (GAMEPLAY_AREA_Y);
 }
 
+static void set_home_output(axis_t *axis, bool pressed)
+{
+    if (axis->home_pressed == pressed)
+    {
+        return;
+    }
+
+    axis->home_pressed = pressed;
+    pin_write(axis->home, pressed ? LOW : HIGH);
+}
+
+static void update_home_switch(axis_t *axis)
+{
+    if (axis->position <= axis->home_position)
+    {
+        // The axis has reached the physical endstop. Clamp the visual
+        // position and assert the active-low limit switch.
+        axis->position = axis->home_position;
+        set_home_output(axis, true);
+    }
+    else
+    {
+        // Any positive movement away from the endstop releases the switch,
+        // including the retract phase of the firmware's homing passes.
+        set_home_output(axis, false);
+    }
+}
+
 static void on_step(void *user_data, pin_t pin, uint32_t value)
 {
     (void)pin;
@@ -186,18 +220,8 @@ static void on_step(void *user_data, pin_t pin, uint32_t value)
     {
         axis->position--;
     }
-}
 
-static void on_home(void *user_data, pin_t pin, uint32_t value)
-{
-    (void)pin;
-
-    axis_t *axis = (axis_t *)user_data;
-
-    if (value == LOW)
-    {
-        axis->position = axis->home_position;
-    }
+    update_home_switch(axis);
 }
 
 static void draw_static(void)
@@ -285,9 +309,14 @@ static void init_axis(axis_t *axis,
     // before the Pico configures its PIO pins.
     axis->step = pin_init(step_name, INPUT_PULLDOWN);
     axis->dir = pin_init(dir_name, INPUT_PULLDOWN);
-    axis->home = pin_init(home_name, INPUT_PULLUP);
     axis->position = start_position;
     axis->home_position = home_position;
+    axis->home_pressed = false;
+
+    // The HOME pins drive the Pico's active-low limit switch inputs. Start
+    // released (high, pulled up on the Pico side).
+    axis->home = pin_init(home_name, OUTPUT_HIGH);
+    pin_write(axis->home, HIGH);
 
     pin_watch_config_t step_config = {
         .user_data = axis,
@@ -298,17 +327,6 @@ static void init_axis(axis_t *axis,
     if (!pin_watch(axis->step, &step_config))
     {
         printf("MechPong: could not watch %s\n", step_name);
-    }
-
-    pin_watch_config_t home_config = {
-        .user_data = axis,
-        .edge = FALLING,
-        .pin_change = on_home,
-    };
-
-    if (!pin_watch(axis->home, &home_config))
-    {
-        printf("MechPong: could not watch %s\n", home_name);
     }
 }
 
