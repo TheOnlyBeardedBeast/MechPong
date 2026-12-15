@@ -1,6 +1,7 @@
 #include "PongContext.hpp"
 #include "PongState.hpp"
 #include "PongStates.hpp"
+#include "StatusLed.hpp"
 
 #include <Arduino.h>
 #include <Configuration.hpp>
@@ -51,17 +52,38 @@ PongState *StandByState::run(PongContext &ctx)
 
     sleep_ms(10);
 
+    uint32_t heldTime = 0;
+
     while (ctx.players[clicker]->shootButtonR->isClicked())
     {
+        heldTime = (time_us_32() - clickedTime) / 1000;
+        StatusLed::holdProgress(heldTime);
         sleep_ms(10);
     }
 
-    uint32_t heldTime = (time_us_32() - clickedTime) / 1000;
+    heldTime = (time_us_32() - clickedTime) / 1000;
+    StatusLed::set(true);
 
     Player clickerSide = (clicker == 0) ? Player::Player1 : Player::Player2;
     PongState *next;
 
-    if (heldTime >= AI_HOLD_MS)
+    if (ctx.calibrationFault)
+    {
+        // After a failed homing run only a calibration gesture is accepted;
+        // the machine must not start a match from unknown positions.
+        if (heldTime >= CALIBRATION_HOLD_MS)
+        {
+            ctx.setTwoPlayer();
+            ctx.ai.reset();
+            next = &calibrationState();
+        }
+        else
+        {
+            StatusLed::error();
+            return NULL;
+        }
+    }
+    else if (heldTime >= AI_HOLD_MS)
     {
         ctx.setAiOpponent(clickerSide);
         ctx.ai.reset();
@@ -71,6 +93,7 @@ PongState *StandByState::run(PongContext &ctx)
     else if (heldTime >= CALIBRATION_HOLD_MS)
     {
         ctx.setTwoPlayer();
+        ctx.ai.reset();
         next = &calibrationState();
     }
     else
@@ -80,10 +103,6 @@ PongState *StandByState::run(PongContext &ctx)
         startMatch(ctx);
         next = &centerState();
     }
-
-    digitalWrite(LED_BUILTIN, LOW);
-    sleep_ms(1000);
-    digitalWrite(LED_BUILTIN, HIGH);
 
     return next;
 }

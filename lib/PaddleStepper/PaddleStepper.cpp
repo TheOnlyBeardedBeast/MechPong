@@ -8,6 +8,7 @@ PaddleStepper::PaddleStepper(uint8_t pin1, uint8_t pin2)
 
 void PaddleStepper::onTargetChanged(long absolute)
 {
+    // StepperBase::moveTo() holds this stepper's Guard while calling us.
     if (this->subscriber != NULL)
     {
         // TODO: handle different sizes
@@ -17,11 +18,16 @@ void PaddleStepper::onTargetChanged(long absolute)
 
 void PaddleStepper::subscribe(PaddleSubscriber *subscriber)
 {
+    Guard guard(*this);
     this->subscriber = subscriber;
-    this->subscriber->externalUpdateDirection(this->_direction);
+    if (this->subscriber != NULL)
+    {
+        this->subscriber->externalUpdateDirection(this->_direction);
+    }
 }
 
 void PaddleStepper::unsubscribe()
 {
+    Guard guard(*this);
     this->subscriber = NULL;
 }

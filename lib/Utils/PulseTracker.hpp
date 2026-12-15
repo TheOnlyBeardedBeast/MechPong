@@ -15,7 +15,7 @@ public:
     }
 
     // Call this when a new pulse arrives; returns moving average
-    uint16_t addPulse(uint32_t dt) {
+    uint32_t addPulse(uint32_t dt) {
         // Remove old value from sum
         pulseSum -= pulse_history[pulseIdx];
 

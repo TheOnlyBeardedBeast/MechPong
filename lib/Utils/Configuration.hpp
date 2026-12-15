@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include "PongGeometry.h"
 
 // ATARI PONG ANALYSIS
 // GAME SPEEDS
@@ -11,11 +12,16 @@
 // 4-----1.0389m/s - 2,078step/s
 // 5-----1.2192m/s - 2,440step/s
 // 6-----1.5875m/s - 3,175step/s
-const uint8_t MICRO_STEP = 2;
+const uint8_t MICRO_STEP = PONG_MICRO_STEP;
 
 // Standby button hold durations.
 constexpr uint16_t CALIBRATION_HOLD_MS = 1000;
 constexpr uint16_t AI_HOLD_MS = 3000;
+
+// Homing safety: abort a calibration run if a limit switch is not reached
+// within this time. The machine then stays in standby and refuses to start a
+// match until a calibration completes successfully.
+constexpr uint32_t CALIBRATION_TIMEOUT_MS = 15000;
 
 // AI opponent tuning.
 // AI_SKILL (0..100) controls how responsive and accurate the AI is: higher
@@ -50,25 +56,37 @@ constexpr uint16_t START_SPEED = SPEED_LEVELS[0];
 constexpr uint32_t BALL_ACCELERATION = 20000 * MICRO_STEP;
 constexpr uint32_t PADDLE_ACCELERATION = 20000 * MICRO_STEP;
 constexpr uint16_t PADDLE_MAX_SPEED = 1400 * MICRO_STEP;
+
+// Multi-pass endstop calibration (similar to 3D printer homing):
+//   pass 1 uses CALIBRATION_SPEED (fast rough home),
+//   pass 2 backs off and uses CALIBRATION_SPEED_MEDIUM,
+//   pass 3 backs off and uses CALIBRATION_SPEED_FINE for the final position.
+// CALIBRATION_BACKOFF_STEPS is retracted after the switch releases between
+// passes. With the 50T GT2 belt (100 mm/rev, 200 full steps/rev) and
+// MICRO_STEP=2, 50*MICRO_STEP steps is 25 mm.
 constexpr uint16_t CALIBRATION_SPEED = 300 * MICRO_STEP;
+constexpr uint16_t CALIBRATION_SPEED_MEDIUM = 100 * MICRO_STEP;
+constexpr uint16_t CALIBRATION_SPEED_FINE = 25 * MICRO_STEP;
+constexpr uint16_t CALIBRATION_BACKOFF_SPEED = 200 * MICRO_STEP;
+constexpr uint16_t CALIBRATION_BACKOFF_STEPS = 50 * MICRO_STEP;
 /// @brief returns PI/180
 constexpr float DEG_RAD = M_PI / 180.0f;
 
-constexpr uint16_t GAMEPLAY_AREA_Y = 1100 * MICRO_STEP;
-constexpr uint16_t GAMEPLAY_AREA_X = 1380 * MICRO_STEP;
+constexpr uint16_t GAMEPLAY_AREA_Y = PONG_GAMEPLAY_AREA_Y;
+constexpr uint16_t GAMEPLAY_AREA_X = PONG_GAMEPLAY_AREA_X;
 
-constexpr uint16_t BALL_WIDTH = 40 * MICRO_STEP;
+constexpr uint16_t BALL_WIDTH = PONG_BALL_WIDTH;
 constexpr uint16_t BALL_WIDTH_WITH_OFFSET = (BALL_WIDTH << 1);
 
-constexpr uint16_t BALL_WIDTH_HALF = BALL_WIDTH >> 1;
-constexpr uint16_t BALL_OFFSET = BALL_WIDTH + BALL_WIDTH_HALF;
-constexpr uint16_t BALL_SHOOT_OFFSET = BALL_OFFSET;
+constexpr uint16_t BALL_WIDTH_HALF = PONG_BALL_WIDTH_HALF;
+constexpr uint16_t BALL_OFFSET = PONG_BALL_OFFSET;
+constexpr uint16_t BALL_SHOOT_OFFSET = PONG_BALL_SHOOT_OFFSET;
 
-constexpr uint16_t PADDLE_WIDTH = (120 * MICRO_STEP) + BALL_WIDTH;
-constexpr uint16_t PADDLE_WIDTH_HALF = PADDLE_WIDTH >> 1;
+constexpr uint16_t PADDLE_WIDTH = PONG_PADDLE_WIDTH;
+constexpr uint16_t PADDLE_WIDTH_HALF = PONG_PADDLE_WIDTH_HALF;
 
-constexpr uint16_t PADDLE_LIMIT = 1020 * MICRO_STEP;
-constexpr uint16_t PADDLE_CENTER = PADDLE_LIMIT >> 1;
+constexpr uint16_t PADDLE_LIMIT = PONG_PADDLE_LIMIT;
+constexpr uint16_t PADDLE_CENTER = PONG_PADDLE_CENTER;
 
 const uint8_t ANGLE_STEP = 5;
 const uint8_t MIN_ANGLE_MUL = 6;

@@ -17,8 +17,20 @@ constexpr uint32_t MAX_DELAY_US = 0x7FFFFFFF;
 
 StepperBase *StepperBase::_irqSlots[4] = {nullptr, nullptr, nullptr, nullptr};
 
+StepperBase::Guard::Guard(StepperBase &stepper) : _stepper(stepper)
+{
+    critical_section_enter_blocking(&_stepper._lock);
+}
+
+StepperBase::Guard::~Guard()
+{
+    critical_section_exit(&_stepper._lock);
+}
+
 StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
 {
+    critical_section_init(&_lock);
+
     _currentPos = 0;
     _targetPos = 0;
     _speed = 0.0f;
@@ -47,6 +59,7 @@ StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
     _StepPioOffset = 0;
     _lastDirection = false;
     _moving = false;
+    _stepsToStop = 0;
 
     pinMode(pin1, OUTPUT);
     pinMode(pin2, OUTPUT);
@@ -55,8 +68,31 @@ StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
     setAcceleration(1);
 }
 
+StepperBase::~StepperBase()
+{
+    critical_section_deinit(&_lock);
+}
+
 void StepperBase::moveTo(long absolute)
 {
+    Guard guard(*this);
+    moveToLocked(absolute);
+}
+
+void StepperBase::moveToLocked(long absolute)
+{
+    if (_limitsEnabled)
+    {
+        if (absolute < _minPosition)
+        {
+            absolute = _minPosition;
+        }
+        else if (absolute > _maxPosition)
+        {
+            absolute = _maxPosition;
+        }
+    }
+
     if (_targetPos != absolute)
     {
         _targetPos = absolute;
@@ -81,10 +117,17 @@ void StepperBase::moveTo(long absolute)
 
 void StepperBase::move(long relative)
 {
-    moveTo(_currentPos + relative);
+    Guard guard(*this);
+    moveToLocked(_currentPos + relative);
 }
 
 boolean StepperBase::runSpeed()
+{
+    Guard guard(*this);
+    return runSpeedLocked();
+}
+
+boolean StepperBase::runSpeedLocked()
 {
     // CPU-timed jog only (calibration). Timed moves are stepped by the PIO IRQ
     // and must not push extra commands here.
@@ -125,32 +168,59 @@ boolean StepperBase::runSpeed()
 
 long StepperBase::distanceToGo()
 {
+    Guard guard(*this);
     return _targetPos - _currentPos;
 }
 
 long StepperBase::targetPosition()
 {
+    Guard guard(*this);
     return _targetPos;
 }
 
 long StepperBase::currentPosition()
 {
+    Guard guard(*this);
     return _currentPos;
+}
+
+long StepperBase::stepsToStop()
+{
+    Guard guard(*this);
+    return _stepsToStop;
 }
 
 // Useful during initialisations or after initial positioning
 // Sets speed to 0
 void StepperBase::setCurrentPosition(long position)
 {
+    Guard guard(*this);
     _targetPos = _currentPos = position;
     _n = 0;
     _stepInterval = 0;
     _speed = 0.0f;
     _moving = false;
+    _stepsToStop = 0;
+}
+
+void StepperBase::setPositionLimits(long minPosition, long maxPosition)
+{
+    if (minPosition > maxPosition)
+    {
+        long swap = minPosition;
+        minPosition = maxPosition;
+        maxPosition = swap;
+    }
+
+    Guard guard(*this);
+    _minPosition = minPosition;
+    _maxPosition = maxPosition;
+    _limitsEnabled = true;
 }
 
 void StepperBase::clear()
 {
+    Guard guard(*this);
     shouldClear = false;
 
     if (_stepPio != nullptr)
@@ -165,10 +235,12 @@ void StepperBase::clear()
 
 void StepperBase::computeNewSpeed()
 {
-    long distanceTo = distanceToGo(); // +ve is clockwise from curent location
+    // Caller holds the Guard, so read the shared fields directly instead of
+    // going through the locked public getter.
+    long distanceTo = _targetPos - _currentPos; // +ve is clockwise from current location
 
     long stepsToStop = (long)((_speed * _speed) / (2.0 * _acceleration)); // Equation 16
-    this->stepperStepsToStop = stepsToStop;
+    this->_stepsToStop = stepsToStop;
 
     if (distanceTo == 0 && stepsToStop <= 1)
     {
@@ -241,6 +313,8 @@ void StepperBase::computeNewSpeed()
 // returns true if the motor is still running to the target position.
 boolean StepperBase::run()
 {
+    Guard guard(*this);
+
     if (_stepPio != nullptr)
     {
         // The PIO IRQ owns timed motion. This call is only kept for API
@@ -248,9 +322,9 @@ boolean StepperBase::run()
         return _moving || _targetPos != _currentPos;
     }
 
-    if (runSpeed())
+    if (runSpeedLocked())
         computeNewSpeed();
-    return _speed != 0.0 || distanceToGo() != 0;
+    return _speed != 0.0 || _targetPos != _currentPos;
 }
 
 void StepperBase::setMaxSpeed(float speed)
@@ -259,6 +333,8 @@ void StepperBase::setMaxSpeed(float speed)
     {
         speed = -speed;
     }
+
+    Guard guard(*this);
     if (_maxSpeed != speed)
     {
         _maxSpeed = speed;
@@ -284,6 +360,7 @@ void StepperBase::setMaxSpeed(float speed)
 
 float StepperBase::maxSpeed()
 {
+    Guard guard(*this);
     return _maxSpeed;
 }
 
@@ -293,6 +370,8 @@ void StepperBase::setAcceleration(float acceleration)
         return;
     if (acceleration < 0.0)
         acceleration = -acceleration;
+
+    Guard guard(*this);
     if (_acceleration != acceleration)
     {
         // Recompute _n per Equation 17
@@ -306,6 +385,7 @@ void StepperBase::setAcceleration(float acceleration)
 
 void StepperBase::setSpeed(float speed)
 {
+    Guard guard(*this);
     if (speed == _speed)
         return;
     speed = constrain(speed, -_maxSpeed, _maxSpeed);
@@ -321,6 +401,7 @@ void StepperBase::setSpeed(float speed)
 
 float StepperBase::speed()
 {
+    Guard guard(*this);
     return _speed;
 }
 
@@ -418,6 +499,8 @@ void StepperBase::pushCommand()
 
 void StepperBase::onPioIrq()
 {
+    Guard guard(*this);
+
     if (!_moving)
     {
         // Jog/calibration step: runSpeed() already counted it.
@@ -434,7 +517,7 @@ void StepperBase::onPioIrq()
         _speed = 0.0f;
         _n = 0;
         _stepInterval = 0;
-        stepperStepsToStop = 0;
+        _stepsToStop = 0;
         _moving = false;
         return; // Do not queue another command; the PIO blocks on pull.
     }
@@ -525,26 +608,25 @@ void StepperBase::setPinsInverted(bool pin1Invert, bool pin2Invert, bool pin3Inv
 // Blocks until the target position is reached and stopped
 void StepperBase::runToPosition()
 {
-    while (run());
+    while (run())
+    {
+        // Timed moves are stepped by the PIO IRQ, so this does not need to
+        // spin at CPU speed.
+        sleep_ms(1);
+    }
 }
 
 boolean StepperBase::runSpeedToPosition()
 {
+    Guard guard(*this);
     if (_targetPos == _currentPos)
     {
         return false;
     }
 
-    if (_targetPos > _currentPos)
-    {
-        this->_futureDirection = true;
-    }
-    else
-    {
-        this->_futureDirection = false;
-    }
+    this->_futureDirection = (_targetPos > _currentPos);
 
-    return runSpeed();
+    return runSpeedLocked();
 }
 
 // Blocks until the new target position is reached
@@ -556,18 +638,18 @@ void StepperBase::runToNewPosition(long position)
 
 void StepperBase::stop()
 {
+    Guard guard(*this);
     if (_speed != 0.0)
     {
         long stepsToStop = (long)((_speed * _speed) / (2.0 * _acceleration)) + 1; // Equation 16 (+integer rounding)
-        if (_speed > 0)
-            move(stepsToStop);
-        else
-            move(-stepsToStop);
+        long target = _currentPos + ((_speed > 0) ? stepsToStop : -stepsToStop);
+        moveToLocked(target);
     }
 }
 
 bool StepperBase::isRunning()
 {
+    Guard guard(*this);
     if (_stepPio != nullptr)
     {
         return _moving || _speed != 0.0f || _targetPos != _currentPos;
@@ -578,6 +660,7 @@ bool StepperBase::isRunning()
 
 void StepperBase::updateDirection()
 {
+    Guard guard(*this);
     if (_futureDirection != _direction)
     {
         _direction = _futureDirection;

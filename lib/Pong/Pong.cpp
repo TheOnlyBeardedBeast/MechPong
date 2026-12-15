@@ -2,6 +2,7 @@
 
 #include "PongState.hpp"
 #include "PongStates.hpp"
+#include "StatusLed.hpp"
 
 #include <Arduino.h>
 #include <Configuration.hpp>
@@ -10,6 +11,9 @@
 
 Pong::Pong()
 {
+    StatusLed::begin();
+    Paddle::initialize();
+
     // GPIO 27 and 28 cant be used as input
     // The board freezes
     // Further information says 27 and 28 are reserved for external memory
@@ -20,7 +24,6 @@ Pong::Pong()
 
     this->ball = new Ball();
     this->ball->init(18, 19, 21, 20);
-    this->ball->instance = this->ball;
     this->ball->_xStepper->setCurrentPosition(-BALL_WIDTH_HALF);
     this->ball->limitSwitchX = new Switch(26);
     this->ball->limitSwitchY = new Switch(22);
@@ -28,23 +31,32 @@ Pong::Pong()
     this->ball->_xStepper->initStepPio(pio0, 0, stepOffset);
     this->ball->_yStepper->initStepPio(pio0, 1, stepOffset);
 
+    // Hard travel targets. setCurrentPosition() is still allowed outside
+    // these bounds so post-homing offsets can be represented.
+    this->ball->_xStepper->setPositionLimits(0, GAMEPLAY_AREA_X);
+    this->ball->_yStepper->setPositionLimits(0, GAMEPLAY_AREA_Y);
+
     Paddle *paddle0 = new Paddle();
     paddle0->initializeStepper(4, 5);
     paddle0->initializeEncoder(1, 0);
     paddle0->_stepper->setCurrentPosition(-BALL_WIDTH);
     paddle0->_stepper->initStepPio(pio0, 2, stepOffset);
+    paddle0->_stepper->setPositionLimits(0, PADDLE_LIMIT);
     paddle0->limitSwitch = new Switch(3);
 
-    PongPlayer *player0 = new PongPlayer(paddle0, new Switch(2), new Switch(2));
+    Switch *player0Button = new Switch(2);
+    PongPlayer *player0 = new PongPlayer(paddle0, player0Button, player0Button);
 
     Paddle *paddle1 = new Paddle();
     paddle1->initializeStepper(10, 11);
     paddle1->initializeEncoder(14, 15);
     paddle1->_stepper->setCurrentPosition(-BALL_WIDTH);
     paddle1->_stepper->initStepPio(pio0, 3, stepOffset);
+    paddle1->_stepper->setPositionLimits(0, PADDLE_LIMIT);
     paddle1->limitSwitch = new Switch(12);
 
-    PongPlayer *player1 = new PongPlayer(paddle1, new Switch(13), new Switch(13));
+    Switch *player1Button = new Switch(13);
+    PongPlayer *player1 = new PongPlayer(paddle1, player1Button, player1Button);
 
     Paddle::instances[0] = paddle0;
     Paddle::instances[1] = paddle1;
@@ -68,17 +80,29 @@ void Pong::run()
 {
     if (this->ctx.hasAi())
     {
-        this->ctx.ai.update(this->ctx, this->gameState);
+        const GameState state = this->gameState;
+        this->ctx.ai.update(this->ctx, state);
     }
 
     PongState *next = this->state->run(this->ctx);
 
-    if (next == NULL || next == this->state)
+    if (next != NULL && next != this->state)
     {
-        return;
+        this->state = next;
+        this->gameState = next->id();
+        next->enter(this->ctx);
     }
 
-    this->state = next;
-    this->gameState = next->id();
-    next->enter(this->ctx);
+    const uint32_t now = millis();
+
+    // Drain any WAV Trigger replies so the UART receive buffer cannot fill up
+    // while the game loop is busy. The library only reads available bytes.
+    if (this->ctx.sound != NULL &&
+        (uint32_t)(now - this->_lastSoundUpdateMs) >= 50u)
+    {
+        this->_lastSoundUpdateMs = now;
+        this->ctx.sound->update();
+    }
+
+    StatusLed::update(this->gameState, this->ctx.hasAi(), now);
 }

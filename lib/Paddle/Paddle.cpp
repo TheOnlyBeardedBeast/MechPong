@@ -1,12 +1,43 @@
 #include "Paddle.hpp"
 #include <Configuration.hpp>
 #include <Ball.hpp>
+#include <Homing.hpp>
 #include <MotionPredict.hpp>
+#include <pico/critical_section.h>
 #include "sign.hpp"
 
 Paddle *Paddle::instances[2];
 bool Paddle::calibrated = false;
-bool Paddle::attached = false;
+volatile bool Paddle::attached = false;
+volatile bool Paddle::encoderEnabled[2] = {true, true};
+
+namespace
+{
+critical_section_t s_updateLock;
+volatile bool s_updateLockInitialized = false;
+
+struct UpdateLockGuard
+{
+    UpdateLockGuard()
+    {
+        critical_section_enter_blocking(&s_updateLock);
+    }
+
+    ~UpdateLockGuard()
+    {
+        critical_section_exit(&s_updateLock);
+    }
+};
+} // namespace
+
+void Paddle::initialize()
+{
+    if (!s_updateLockInitialized)
+    {
+        critical_section_init(&s_updateLock);
+        s_updateLockInitialized = true;
+    }
+}
 
 Paddle::Paddle()
 {
@@ -57,31 +88,28 @@ int Paddle::readB()
 
 void Paddle::increment()
 {
-    // this->stepIndex++;
-
-    // if(this->stepIndex==4){
-    //     // long target = constrain(this->_stepper->targetPosition() + 1, 0, PADDLE_LIMIT);
-    //     // this->_stepper->moveTo(target);
-    this->futureTarget = constrain(this->futureTarget + 1, 0, PADDLE_LIMIT);
-    //     this->stepIndex = 2;
-    // }
+    long next = this->futureTarget + 1;
+    this->futureTarget = constrain(next, 0L, (long)PADDLE_LIMIT);
 }
 
 void Paddle::decrement()
 {
-    // this->stepIndex--;
+    long next = this->futureTarget - 1;
+    this->futureTarget = constrain(next, 0L, (long)PADDLE_LIMIT);
+}
 
-    // if(this->stepIndex == 0)
-    // {
-    // long target = constrain(this->_stepper->targetPosition() - 1, 0, PADDLE_LIMIT);
-    // this->_stepper->moveTo(target);
-    this->futureTarget = constrain(this->futureTarget - 1, 0, PADDLE_LIMIT);
-    // this->stepIndex = 2;
-    // }
+void Paddle::setEncoderEnabled(int side, bool enabled)
+{
+    if (side >= 0 && side < 2)
+    {
+        Paddle::encoderEnabled[side] = enabled;
+    }
 }
 
 Paddle::~Paddle()
 {
+    delete this->ptA;
+    delete this->ptB;
     delete this->_stepper;
     delete this->limitSwitch;
 }
@@ -113,11 +141,16 @@ void Paddle::setAcceleration(float acceleration)
 
 long Paddle::stepsToQuickStop()
 {
-    return (this->_stepper->stepperStepsToStop >> 2) * sign(this->_stepper->speed());
+    return (this->_stepper->stepsToStop() >> 2) * sign(this->_stepper->speed());
 }
 
 void Paddle::isrReadEncoder0()
 {
+    if (Paddle::instances[0] == NULL || !Paddle::encoderEnabled[0])
+    {
+        return;
+    }
+
     int b = Paddle::instances[0]->readB();
 
     auto& instance = *Paddle::instances[0]->ptA;
@@ -131,7 +164,7 @@ void Paddle::isrReadEncoder0()
         return;
     }
 
-    uint16_t avg = instance.addPulse(dt);
+    uint32_t avg = instance.addPulse(dt);
 
     if(avg > 80000)
     {
@@ -161,6 +194,10 @@ void Paddle::isrReadEncoder0()
 
 void Paddle::isrReadEncoder01()
 {
+    if (Paddle::instances[0] == NULL || !Paddle::encoderEnabled[0])
+    {
+        return;
+    }
 
     int a = Paddle::instances[0]->readA();
 
@@ -175,7 +212,7 @@ void Paddle::isrReadEncoder01()
         return;
     }
 
-    uint16_t avg = instance.addPulse(dt);
+    uint32_t avg = instance.addPulse(dt);
 
     if(avg > 80000)
     {
@@ -194,6 +231,11 @@ void Paddle::isrReadEncoder01()
 
 void Paddle::isrReadEncoder10()
 {
+    if (Paddle::instances[1] == NULL || !Paddle::encoderEnabled[1])
+    {
+        return;
+    }
+
     int b = Paddle::instances[1]->readB();
 
     auto& instance = *Paddle::instances[1]->ptA;
@@ -207,7 +249,7 @@ void Paddle::isrReadEncoder10()
         return;
     }
 
-    uint16_t avg = instance.addPulse(dt);
+    uint32_t avg = instance.addPulse(dt);
 
     if(avg > 80000)
     {
@@ -226,6 +268,11 @@ void Paddle::isrReadEncoder10()
 
 void Paddle::isrReadEncoder11()
 {
+    if (Paddle::instances[1] == NULL || !Paddle::encoderEnabled[1])
+    {
+        return;
+    }
+
     int a = Paddle::instances[1]->readA();
 
     auto& instance = *Paddle::instances[1]->ptB;
@@ -239,7 +286,7 @@ void Paddle::isrReadEncoder11()
         return;
     }
 
-    uint16_t avg = instance.addPulse(dt);
+    uint32_t avg = instance.addPulse(dt);
 
     if(avg > 80000)
     {
@@ -256,41 +303,37 @@ void Paddle::isrReadEncoder11()
     }
 }
 
-void Paddle::calibrate()
+bool Paddle::calibrate()
 {
     Paddle::calibrated = false;
 
     Paddle *p1 = Paddle::instances[0];
     Paddle *p2 = Paddle::instances[1];
 
-    p1->_stepper->setSpeed(-CALIBRATION_SPEED);
-    p2->_stepper->setSpeed(-CALIBRATION_SPEED);
-
-    delayMicroseconds(20);
-
-    while (!Paddle::calibrated)
+    if (p1 == NULL || p2 == NULL ||
+        p1->_stepper == NULL || p2->_stepper == NULL ||
+        p1->limitSwitch == NULL || p2->limitSwitch == NULL)
     {
-
-        if (!p1->limitSwitch->isClicked())
-        {
-            p1->_stepper->runSpeed();
-        }
-
-        if (!p2->limitSwitch->isClicked())
-        {
-            p2->_stepper->runSpeed();
-        }
-
-        if (p1->limitSwitch->isClicked() && p2->limitSwitch->isClicked())
-        {
-            Paddle::calibrated = true;
-        }
-
-        sleep_ms(1);
+        return false;
     }
 
-    p1->_stepper->setCurrentPosition(-BALL_WIDTH - (BALL_WIDTH_HALF>>2));
-    p2->_stepper->setCurrentPosition(-BALL_WIDTH - (BALL_WIDTH_HALF>>2));
+    // Home both paddles together, with three progressively slower passes.
+    Homing::Axis axes[2] = {
+        {p1->_stepper, p1->limitSwitch},
+        {p2->_stepper, p2->limitSwitch},
+    };
+
+    if (!Homing::homeAxes(axes, 2))
+    {
+        return false;
+    }
+
+    // Home positions are shared with the Wokwi display chip through
+    // PongGeometry.h. setCurrentPosition() resets the jog speed as well.
+    p1->_stepper->setCurrentPosition(PONG_PADDLE_HOME_POS);
+    p2->_stepper->setCurrentPosition(PONG_PADDLE_HOME_POS);
+    Paddle::calibrated = true;
+    return true;
 }
 
 void Paddle::centerAll()
@@ -306,9 +349,7 @@ void Paddle::centerAll()
 void Paddle::run()
 {
     Paddle::instances[0]->_stepper->run();
-    sleep_us(1);
     Paddle::instances[1]->_stepper->run();
-    sleep_us(1);
 }
 
 bool Paddle::isRunning()
@@ -322,15 +363,42 @@ void Paddle::update()
     {
         return;
     }
-    Paddle::instances[0]->_stepper->moveTo(Paddle::instances[0]->futureTarget);
-    Paddle::instances[1]->_stepper->moveTo(Paddle::instances[1]->futureTarget);
+
+    Paddle::initialize();
+
+    // Serialize target forwarding with attach/detach so a detach cannot be
+    // overtaken by a stale target command from core 1.
+    UpdateLockGuard guard;
+
+    if (!Paddle::attached)
+    {
+        return;
+    }
+
+    Paddle *p1 = Paddle::instances[0];
+    Paddle *p2 = Paddle::instances[1];
+
+    if (p1 == NULL || p2 == NULL)
+    {
+        return;
+    }
+
+    p1->_stepper->moveTo((long)p1->futureTarget);
+    p2->_stepper->moveTo((long)p2->futureTarget);
 }
 
 void Paddle::attachPaddles()
 {
-    Paddle::attached = true;
-    Paddle::instances[0]->futureTarget = Paddle::instances[0]->_stepper->currentPosition();
-    Paddle::instances[1]->futureTarget = Paddle::instances[1]->_stepper->currentPosition();
+    Paddle::initialize();
+
+    {
+        // Publish the starting targets before core 1 starts forwarding them.
+        UpdateLockGuard guard;
+        Paddle::attached = false;
+        Paddle::instances[0]->futureTarget = Paddle::instances[0]->_stepper->currentPosition();
+        Paddle::instances[1]->futureTarget = Paddle::instances[1]->_stepper->currentPosition();
+        Paddle::attached = true;
+    }
 
 #ifdef ARDUINO_ARCH_RP2040
     attachInterrupt(
@@ -372,7 +440,11 @@ void Paddle::attachPaddles()
 
 void Paddle::detachPaddles()
 {
-    Paddle::attached = false;
+    Paddle::initialize();
+    {
+        UpdateLockGuard guard;
+        Paddle::attached = false;
+    }
     detachInterrupt(digitalPinToInterrupt(Paddle::instances[0]->_pinA));
     detachInterrupt(digitalPinToInterrupt(Paddle::instances[1]->_pinA));
     detachInterrupt(digitalPinToInterrupt(Paddle::instances[0]->_pinB));

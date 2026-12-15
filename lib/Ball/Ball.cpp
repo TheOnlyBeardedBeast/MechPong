@@ -1,9 +1,8 @@
 #include <Configuration.hpp>
+#include <Homing.hpp>
 #include <TrigTables.hpp>
 
 #include "Ball.hpp"
-
-Ball *Ball::instance;
 
 int mapAngleToSpeedX(int angle, int spped = MAX_SPEED)
 {
@@ -63,7 +62,7 @@ void Ball::stop()
     this->_yStepper->stop();
 }
 
-volatile Point Ball::getPosition()
+Point Ball::getPosition()
 {
     Point result = Point();
 
@@ -78,22 +77,35 @@ long Ball::getCenterRelativePosition()
     return this->_yStepper->currentPosition() - (GAMEPLAY_AREA_Y >> 1);
 }
 
-void Ball::calibrate()
+bool Ball::calibrate()
 {
-    this->_yStepper->setSpeed(-CALIBRATION_SPEED);
-    while (!this->limitSwitchY->isClicked())
+    if (this->_xStepper == NULL || this->_yStepper == NULL ||
+        this->limitSwitchX == NULL || this->limitSwitchY == NULL)
     {
-        this->_yStepper->runSpeed();
+        return false;
     }
 
-    this->_xStepper->setSpeed(-CALIBRATION_SPEED);
-    while (!this->limitSwitchX->isClicked())
+    Homing::Axis yAxis = {this->_yStepper, this->limitSwitchY};
+    if (!Homing::homeAxes(&yAxis, 1))
     {
-        this->_xStepper->runSpeed();
+        this->_xStepper->setSpeed(0);
+        this->_yStepper->setSpeed(0);
+        return false;
     }
 
-    this->_xStepper->setCurrentPosition(-(BALL_WIDTH_HALF));
-    this->_yStepper->setCurrentPosition(-(BALL_WIDTH_HALF>>1));
+    Homing::Axis xAxis = {this->_xStepper, this->limitSwitchX};
+    if (!Homing::homeAxes(&xAxis, 1))
+    {
+        this->_xStepper->setSpeed(0);
+        this->_yStepper->setSpeed(0);
+        return false;
+    }
+
+    // Home positions are shared with the Wokwi display chip through
+    // PongGeometry.h.
+    this->_xStepper->setCurrentPosition(PONG_BALL_X_HOME_POS);
+    this->_yStepper->setCurrentPosition(PONG_BALL_Y_HOME_POS);
+    return true;
 }
 
 void Ball::runCenter()
@@ -215,9 +227,7 @@ void Ball::resetSpeeds()
 void Ball::run()
 {
     this->_xStepper->run();
-    sleep_us(1);
     this->_yStepper->run();
-    sleep_us(1);
 }
 
 bool Ball::isRunning()
@@ -237,10 +247,7 @@ long Ball::getY()
 
 long Ball::stepsToStopX()
 {
-    // long speed = this->_xStepper->speed();
-
-    // return (long)((speed * speed) / (BALL_ACCELERATION << 1));
-    return this->_xStepper->stepperStepsToStop;
+    return this->_xStepper->stepsToStop();
 }
 
 void Ball::printInfo()

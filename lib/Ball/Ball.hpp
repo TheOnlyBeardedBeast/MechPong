@@ -8,8 +8,6 @@
 class Ball
 {
 public:
-    static Ball *instance;
-
     Point limits;
 
     void init(size_t stepX, size_t dirX, size_t stepY, size_t dirY);
@@ -28,12 +26,12 @@ public:
     /// @attention Doesnt stop the stepper immediatelly
     void stop();
 
-    /// @brief Calibrates the game setting the min and max limits
-    void calibrate();
+    /// @brief Homes both axes. Returns false on timeout or bad setup.
+    bool calibrate();
 
     /// @brief Gets the current cartesian position of the ball from corexy/hbot positioning
-    /// @return Poit which contains an X and an Y integer
-    volatile Point getPosition();
+    /// @return Point which contains an X and an Y integer
+    Point getPosition();
 
     long getCenterRelativePosition();
 
@@ -92,10 +90,6 @@ public:
     void increaseSpeed();
     void resetGameSpeed();
 private:
-    
-
-    int dx;
-    int dy;
     int _maxSpeed = SPEED_SCALING ? START_SPEED : MAX_SPEED;
     // Atari-style 4-bit hit counter; stops at SPEED_COUNTER_MAX.
     uint8_t _speedCounter = 0;

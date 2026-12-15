@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <hardware/pio.h>
+#include <pico/critical_section.h>
 
 /// @brief Shared AccelStepper-style motion control with PIO step generation.
 ///
@@ -20,7 +21,7 @@ class StepperBase
 {
 public:
     StepperBase(uint8_t pin1 = 2, uint8_t pin2 = 3);
-    virtual ~StepperBase() = default;
+    virtual ~StepperBase();
 
     // Motion
     void moveTo(long absolute);
@@ -44,6 +45,8 @@ public:
     long targetPosition();
     long currentPosition();
     void setCurrentPosition(long position);
+    void setPositionLimits(long minPosition, long maxPosition);
+    long stepsToStop();
 
     // Driver pins and step timing
     void setMinPulseWidth(unsigned int minWidth);
@@ -63,18 +66,36 @@ public:
     void updateDirection();
     void clear();
 
-    /// @brief Steps needed to brake from the current speed to a stop.
-    /// Updated by computeNewSpeed().
-    long stepperStepsToStop = 0;
-
 protected:
+    /// @brief Locks the stepper state for the lifetime of the guard.
+    ///
+    /// Stepper state is shared between the game loop (core 0), the paddle
+    /// update loop (core 1) and the PIO step IRQ (core 1). The guard also
+    /// disables interrupts on the calling core, so the PIO IRQ cannot observe
+    /// a half-updated motion profile.
+    class Guard
+    {
+    public:
+        explicit Guard(StepperBase &stepper);
+        ~Guard();
+
+        Guard(const Guard &) = delete;
+        Guard &operator=(const Guard &) = delete;
+
+    private:
+        StepperBase &_stepper;
+    };
+
     /// @brief Emit one step pulse. The default implementation triggers the PIO.
     virtual void step(long step);
 
     /// @brief Recalculate the step interval and speed for the next step.
+    /// The caller must hold a Guard.
     void computeNewSpeed();
 
     /// @brief Called after moveTo() changes the target position.
+    /// The caller holds the stepper Guard, so derived classes may access
+    /// protected state directly, but must not lock this stepper again.
     virtual void onTargetChanged(long absolute) { (void)absolute; }
 
     /// @brief Write the current direction to the direction pin.
@@ -85,10 +106,17 @@ protected:
     long _currentPos = 0;
 
 private:
-    /// @brief Start a PIO-timed move from rest.
+    /// @brief moveTo() with the state lock already held.
+    void moveToLocked(long absolute);
+
+    /// @brief runSpeed() with the state lock already held.
+    boolean runSpeedLocked();
+
+    /// @brief Start a PIO-timed move from rest. Caller holds the Guard.
     void startMove();
 
     /// @brief Push the next (direction, delay) command to the PIO.
+    /// Caller holds the Guard.
     void pushCommand();
 
     /// @brief Advance the position after one completed PIO step and schedule
@@ -131,4 +159,14 @@ private:
 
     /// @brief True while the PIO IRQ owns the step timing for a timed move.
     volatile bool _moving = false;
+
+    /// @brief Steps needed to brake from the current speed to a stop.
+    /// Updated by computeNewSpeed().
+    long _stepsToStop = 0;
+
+    bool _limitsEnabled = false;
+    long _minPosition = 0;
+    long _maxPosition = 0;
+
+    critical_section_t _lock;
 };

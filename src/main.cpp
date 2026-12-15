@@ -13,10 +13,6 @@ void setup() {
   sleep_ms(1000);
 
   game = new Pong();
-  pinMode(8,OUTPUT);
-
-  pinMode(LED_BUILTIN,OUTPUT);
-  digitalWrite(LED_BUILTIN,HIGH);
   initialized = true;
   sleep_ms(2000);
 }
@@ -36,7 +32,9 @@ void setup1()
 
 void loop() {
   game->run();
-  sleep_us(1);
+  // The PIO IRQ owns step timing, so the game loop only needs a modest poll
+  // rate for buttons, state transitions and collision checks.
+  sleep_ms(1);
 }
 
 void loop1() {
@@ -46,5 +44,5 @@ void loop1() {
     // forwarded to the paddle steppers here.
     Paddle::update();
   }
-  sleep_us(1);
+  sleep_ms(1);
 }

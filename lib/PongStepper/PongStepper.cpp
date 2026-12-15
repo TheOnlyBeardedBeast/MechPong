@@ -17,6 +17,7 @@ void PongStepper::clear()
 
 void PongStepper::externalUpdateDirection(bool dir)
 {
+    Guard guard(*this);
     this->_futureDirection = dir;
     this->_direction = dir;
     this->writeDirectionPin();
@@ -26,6 +27,7 @@ void PongStepper::externalStep(long step)
 {
     (void)(step); // Unused
 
+    Guard guard(*this);
     if (this->_direction)
     {
         // Clockwise

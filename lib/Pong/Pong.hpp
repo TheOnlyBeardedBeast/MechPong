@@ -8,7 +8,7 @@ class PongState;
 class Pong
 {
 public:
-    GameState gameState = GameState::STAND_BY;
+    volatile GameState gameState = GameState::STAND_BY;
     Ball *ball = NULL;
 
     Pong();
@@ -18,4 +18,5 @@ public:
 private:
     PongContext ctx;
     PongState *state = NULL;
+    uint32_t _lastSoundUpdateMs = 0;
 };

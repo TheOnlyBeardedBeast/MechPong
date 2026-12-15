@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Ball.hpp>
+#include <Paddle.hpp>
 #include <Player.hpp>
 #include <PongAi.hpp>
 #include <PongPlayer.hpp>
@@ -25,6 +26,11 @@ struct PongContext
     /// opponent replaces one side with Player::AI.
     Player controllers[2] = {Player::Player1, Player::Player2};
     PongAi ai;
+
+    /// @brief Set after a calibration timeout. Matches are blocked until a
+    /// calibration succeeds so the firmware never moves from an unknown
+    /// physical position.
+    bool calibrationFault = false;
 
     bool hasAi() const
     {
@@ -51,6 +57,8 @@ struct PongContext
     {
         controllers[0] = Player::Player1;
         controllers[1] = Player::Player2;
+        Paddle::setEncoderEnabled(0, true);
+        Paddle::setEncoderEnabled(1, true);
     }
 
     void setAiOpponent(Player humanSide)
@@ -61,5 +69,12 @@ struct PongContext
             controllers[1] = Player::AI;
         else if (humanSide == Player::Player2)
             controllers[0] = Player::AI;
+
+        // An AI-controlled paddle follows PongAi's targets; ignore its encoder
+        // interrupts so they cannot race with the AI target updates.
+        for (int i = 0; i < 2; i++)
+        {
+            Paddle::setEncoderEnabled(i, controllers[i] != Player::AI);
+        }
     }
 };

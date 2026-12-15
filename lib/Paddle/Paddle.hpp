@@ -1,6 +1,5 @@
 #pragma once
 
-#include <StepDirection.hpp>
 #include <PaddleStepper.hpp>
 #include <PaddleSubscriber.hpp>
 #include <Switch.hpp>
@@ -37,14 +36,18 @@ public:
     long stepsToQuickStop();
 
     static Paddle *instances[2];
-    static bool attached;
+    static volatile bool attached;
+    static volatile bool encoderEnabled[2];
+    static void initialize();
+    static void setEncoderEnabled(int side, bool enabled);
     static void attachPaddles();
     static void detachPaddles();
     static void isrReadEncoder0();
     static void isrReadEncoder01();
     static void isrReadEncoder10();
     static void isrReadEncoder11();
-    static void calibrate();
+    /// @brief Home both paddles. Returns false on timeout or bad setup.
+    static bool calibrate();
     static bool calibrated;
     static void centerAll();
     static void run();
@@ -53,12 +56,10 @@ public:
     static void quickStop();
     static void resetAcceleration();
 
-    byte stepIndex = 4;
-    long futureTarget = 0;
+    volatile long futureTarget = 0;
 private:
     int _pinA;
     int _pinB;
-    bool isStopping = false;
 
     // methods
     int readA();
