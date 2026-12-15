@@ -63,7 +63,7 @@ void Paddle::initializeStepper(int step, int dir, const PongConfig *config)
     pinMode(dir, OUTPUT);
 
     this->_stepper = new PaddleStepper(step, dir, this->_config);
-    this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed);
+    this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed());
     this->_stepper->setAcceleration(cfg.paddleAcceleration);
 }
 
@@ -81,7 +81,7 @@ void Paddle::applyConfiguration()
     this->futureTarget = clampedTarget;
 
     this->_stepper->setPositionLimits(0, cfg.paddleLimit);
-    this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed);
+    this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed());
     this->_stepper->setAcceleration(cfg.paddleAcceleration);
 }
 

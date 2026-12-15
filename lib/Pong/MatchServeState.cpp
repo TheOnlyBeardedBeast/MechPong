@@ -52,9 +52,10 @@ PongState *MatchServeState::run(PongContext &ctx)
                             ? 0.0f
                             : ctx.players[ctx.shooter]->paddle->_stepper->speed();
 
+    const float paddleMaxSpeed = (float)cfg.paddleMaxSpeed();
     float modifier = ctx.shooter == Player::Player1
-                         ? (float)map(paddleSpeed, -cfg.paddleMaxSpeed, cfg.paddleMaxSpeed, MIN_ANGLE_MUL, MAX_ANGLE_MUL)
-                         : (float)map(paddleSpeed, -cfg.paddleMaxSpeed, cfg.paddleMaxSpeed, MAX_ANGLE_MUL, MIN_ANGLE_MUL);
+                         ? (float)map(paddleSpeed, -paddleMaxSpeed, paddleMaxSpeed, MIN_ANGLE_MUL, MAX_ANGLE_MUL)
+                         : (float)map(paddleSpeed, -paddleMaxSpeed, paddleMaxSpeed, MAX_ANGLE_MUL, MIN_ANGLE_MUL);
 
     float angle = ((modifier * 5.f) + (ctx.shooter == Player::Player1 ? 180.f : 0.0f));
 

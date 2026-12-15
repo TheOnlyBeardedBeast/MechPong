@@ -302,7 +302,7 @@ void Ball::increaseSpeed()
         return;
     }
 
-    // Advance the Atari-style 4-bit hit counter, stopping at speedCounterMax
+    // Advance the 4-bit hit counter, stopping at speedCounterMax
     // so the top speed level cannot be exceeded.
     if (_speedCounter < cfg.speedCounterMax)
     {

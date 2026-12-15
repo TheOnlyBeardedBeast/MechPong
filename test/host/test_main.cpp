@@ -109,7 +109,7 @@ void testSpeedRamp()
                 level = (int)PongConfig::SPEED_LEVEL_COUNT - 1;
             }
 
-            const float expected = (float)config.speedLevels[level];
+            const float expected = (float)config.speedLevel(level);
             EXPECT_NEAR(ball._xStepper->maxSpeed(), expected, 0.01);
             EXPECT_NEAR(ball._yStepper->maxSpeed(), expected, 0.01);
         }
@@ -252,7 +252,7 @@ void testCollisionMath()
     const long areaY = config.gameplayAreaY;
 
     setAxis(*rig.p0._stepper, paddleCenter, paddleCenter, 0.0f,
-            (float)config.paddleMaxSpeed, (float)config.paddleAcceleration);
+            (float)config.paddleMaxSpeed(), (float)config.paddleAcceleration);
 
     // X speed gives tHit = |vx| / ballAcceleration = 0.025 s.
     auto aimBall = [&](long ballY, float xSpeed)
@@ -288,13 +288,13 @@ void testCollisionMath()
     // paddle stationary at center, the same ball hits at 90. Moving the paddle
     // up makes the ball relatively lower and moves the angle below 90.
     setAxis(*rig.p0._stepper, paddleCenter, paddleCenter + 1000, 1000.0f,
-            (float)config.paddleMaxSpeed, (float)config.paddleAcceleration);
+            (float)config.paddleMaxSpeed(), (float)config.paddleAcceleration);
     aimBall(areaY / 2, -1000.0f);
     byte movingUp = rig.p0.tryShoot(&ball);
     EXPECT(movingUp > 0 && movingUp < 90);
 
     setAxis(*rig.p0._stepper, paddleCenter, paddleCenter - 1000, -1000.0f,
-            (float)config.paddleMaxSpeed, (float)config.paddleAcceleration);
+            (float)config.paddleMaxSpeed(), (float)config.paddleAcceleration);
     aimBall(areaY / 2, -1000.0f);
     byte movingDown = rig.p0.tryShoot(&ball);
     EXPECT(movingDown > 90 && movingDown <= MAX_ANGLE);
@@ -646,11 +646,55 @@ void testRuntimeConfiguration()
     PongConfig config;
 
     EXPECT(config.isValid());
-    EXPECT(config.startSpeed() == config.speedLevels[0]);
-    EXPECT(config.topSpeed() == config.speedLevels[PongConfig::SPEED_LEVEL_COUNT - 1]);
+    EXPECT(config.topSpeedIndex == 3);
+    EXPECT(config.startSpeed() == (uint16_t)(635 * MICRO_STEP));
+    EXPECT(config.speedLevel(1) == (uint16_t)(995 * MICRO_STEP));
+    EXPECT(config.speedLevel(2) == (uint16_t)(1357 * MICRO_STEP));
+    EXPECT(config.topSpeed() == (uint16_t)(1717 * MICRO_STEP));
+    EXPECT(config.speedForCounter(12) == config.topSpeed());
+    EXPECT(config.paddleMaxSpeed() ==
+           (uint16_t)(1400 * MICRO_STEP));
     EXPECT(config.gameplayAreaX == PONG_GAMEPLAY_AREA_X);
     EXPECT(config.ballWidthHalf() == PONG_BALL_WIDTH_HALF);
     EXPECT(config.paddleCenter() == PONG_PADDLE_CENTER);
+
+    // Every reference speed can be selected as the top speed.
+    uint16_t previousPaddleMax = 0;
+    for (uint8_t i = 0; i < PongConfig::REFERENCE_SPEED_COUNT; i++)
+    {
+        PongConfig speedConfig;
+        speedConfig.topSpeedIndex = i;
+        EXPECT(speedConfig.isValid());
+        EXPECT(speedConfig.topSpeed() ==
+               (uint16_t)(speedConfig.referenceSpeed(i) * MICRO_STEP));
+        EXPECT(speedConfig.startSpeed() ==
+               (uint16_t)(speedConfig.referenceSpeed(0) * MICRO_STEP));
+        EXPECT(speedConfig.speedLevel(0) <= speedConfig.speedLevel(1));
+        EXPECT(speedConfig.speedLevel(1) <= speedConfig.speedLevel(2));
+        EXPECT(speedConfig.speedLevel(2) <= speedConfig.speedLevel(3));
+        EXPECT(speedConfig.speedLevel(3) == speedConfig.topSpeed());
+        EXPECT(speedConfig.speedForCounter(speedConfig.speedCounterMax) ==
+               speedConfig.topSpeed());
+        EXPECT(speedConfig.paddleMaxSpeed() >= previousPaddleMax);
+        previousPaddleMax = speedConfig.paddleMaxSpeed();
+        if (i == PongConfig::DEFAULT_TOP_SPEED_INDEX)
+        {
+            EXPECT(speedConfig.paddleMaxSpeed() ==
+                   speedConfig.paddleMaxSpeedBase);
+        }
+    }
+
+    PongConfig fastestConfig;
+    fastestConfig.topSpeedIndex = 6;
+    EXPECT(fastestConfig.speedLevel(0) == (uint16_t)(635 * MICRO_STEP));
+    EXPECT(fastestConfig.speedLevel(1) == (uint16_t)(1357 * MICRO_STEP));
+    EXPECT(fastestConfig.speedLevel(2) == (uint16_t)(2078 * MICRO_STEP));
+    EXPECT(fastestConfig.speedLevel(3) == (uint16_t)(3175 * MICRO_STEP));
+    EXPECT(fastestConfig.paddleMaxSpeed() ==
+           (uint16_t)(((uint32_t)(1400 * MICRO_STEP) * 3175u + 1717u / 2u) /
+                      1717u));
+    EXPECT(fastestConfig.paddleMaxSpeed() >
+           PongConfig().paddleMaxSpeed());
 
     // Inject a custom configuration into the ball and paddle.
     config.gameplayAreaX = 1000;
@@ -658,12 +702,9 @@ void testRuntimeConfiguration()
     config.ballWidth = 20;
     config.paddleWidth = 100;
     config.paddleLimit = 600;
-    config.speedLevels[0] = 400;
-    config.speedLevels[1] = 500;
-    config.speedLevels[2] = 600;
-    config.speedLevels[3] = 700;
+    config.topSpeedIndex = 2;
     config.ballAcceleration = 10000;
-    config.paddleMaxSpeed = 500;
+    config.paddleMaxSpeedBase = 500;
     config.paddleAcceleration = 5000;
     EXPECT(config.isValid());
     EXPECT(config.ballOffset() == 30);
@@ -678,21 +719,27 @@ void testRuntimeConfiguration()
     ball.resetSpeeds();
     EXPECT(ball._xStepper->targetPosition() == 500);
     EXPECT(ball._yStepper->targetPosition() == 400);
-    EXPECT_NEAR(ball._xStepper->maxSpeed(), 400.0f, 0.01);
+    EXPECT_NEAR(ball._xStepper->maxSpeed(), (float)config.startSpeed(), 0.01);
+    EXPECT(config.topSpeed() == (uint16_t)(1357 * MICRO_STEP));
 
     PaddleFixture rig(&config);
     rig.p0.center();
     EXPECT(rig.p0._stepper->targetPosition() == 300);
+    const uint16_t paddleMaxBeforeUpdate = config.paddleMaxSpeed();
+    EXPECT_NEAR(rig.p0._stepper->maxSpeed(), (float)paddleMaxBeforeUpdate, 0.01);
 
     // Applying a runtime update refreshes limits and motion settings.
     config.gameplayAreaX = 1200;
     config.gameplayAreaY = 900;
     config.paddleLimit = 800;
-    config.speedLevels[0] = 450;
+    config.topSpeedIndex = 4;
     EXPECT(config.isValid());
+    EXPECT(config.topSpeed() == (uint16_t)(2078 * MICRO_STEP));
+    EXPECT(config.paddleMaxSpeed() > paddleMaxBeforeUpdate);
     ball.applyConfiguration();
     rig.p0.applyConfiguration();
     EXPECT(ball._xStepper->targetPosition() <= 1200);
+    EXPECT_NEAR(rig.p0._stepper->maxSpeed(), (float)config.paddleMaxSpeed(), 0.01);
     rig.p0.center();
     EXPECT(rig.p0._stepper->targetPosition() == 400);
 
@@ -706,7 +753,11 @@ void testRuntimeConfiguration()
     EXPECT(!bad.isValid());
 
     bad = config;
-    bad.speedLevels[2] = 0;
+    bad.topSpeedIndex = PongConfig::REFERENCE_SPEED_COUNT;
+    EXPECT(!bad.isValid());
+
+    bad = config;
+    bad.paddleMaxSpeedBase = 0;
     EXPECT(!bad.isValid());
 
     bad = config;

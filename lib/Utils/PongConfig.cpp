@@ -17,12 +17,9 @@ bool PongConfig::isValid() const
         return false;
     }
 
-    for (uint8_t i = 0; i < SPEED_LEVEL_COUNT; i++)
+    if (topSpeedIndex >= REFERENCE_SPEED_COUNT)
     {
-        if (speedLevels[i] == 0)
-        {
-            return false;
-        }
+        return false;
     }
 
     if (speedCounterMax == 0)
@@ -31,7 +28,7 @@ bool PongConfig::isValid() const
     }
 
     if (ballAcceleration == 0 || paddleAcceleration == 0 ||
-        paddleMaxSpeed == 0)
+        paddleMaxSpeedBase == 0)
     {
         return false;
     }

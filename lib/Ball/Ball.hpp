@@ -102,6 +102,6 @@ public:
 private:
     const PongConfig *_config = nullptr;
     int _maxSpeed = 0;
-    // Atari-style 4-bit hit counter; stops at speedCounterMax.
+    // 4-bit hit counter for the speed ramp; stops at speedCounterMax.
     uint8_t _speedCounter = 0;
 };
