@@ -128,12 +128,18 @@ The machine uses a Raspberry Pi Pico (RP2040); the firmware also has a Pico 2
 | Player 2 home limit switch | 12 |
 | Player 2 serve button | 13 |
 | WAV Trigger UART TX / RX (`Serial1`, 57600 baud) | 16 / 17 |
+| Shared stepper driver enable | 8 |
 | Status LED | `LED_BUILTIN` |
 
 `MICRO_STEP` and all playfield, ball, and paddle dimensions are expressed in
 microsteps. The base geometry values live in `lib/Utils/PongGeometry.h` (shared
 with the Wokwi display chip) and are exposed as typed constants by
 `lib/Utils/Configuration.hpp`.
+
+GPIO 8 drives the shared enable input of all DM542T drivers: it is disabled
+while the machine is idle in standby and enabled for calibration, centering
+and matches. The default is active-low; set `STEPPER_ENABLE_ACTIVE_HIGH` in
+`lib/Utils/Configuration.hpp` if the carrier board uses the opposite polarity.
 
 Sound effects are numbered tracks on the WAV Trigger's SD card:
 
@@ -167,6 +173,9 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
   PIO ISR never see a half-updated motion profile. Paddle target forwarding is
   also serialized with attach/detach so a point stop cannot race with a stale
   target.
+- `StepperEnable` holds GPIO 8 in the disabled state during startup and
+  `STAND_BY`, and enables all stepper drivers with a short settle delay before
+  any calibration, centering, or match state can move an axis.
 - In AI mode, `PongAi` writes the AI paddle's target from core 0 each game loop.
   It shares the collision predictor's stepper model (`MotionPredict`) to
   estimate the ball's Y position at its contact line, then lets the normal
