@@ -42,6 +42,13 @@ public:
     void setSpeed(float speed);
     float speed();
 
+    /// @brief Estimated time (seconds) until the axis comes to rest if
+    /// stop() is called now.
+    float timeToStopSeconds();
+
+    /// @brief Estimated time (seconds) until the axis reaches its target.
+    float timeToTargetSeconds();
+
     // Position
     long distanceToGo();
     long targetPosition();

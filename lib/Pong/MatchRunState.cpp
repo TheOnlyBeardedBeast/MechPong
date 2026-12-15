@@ -70,6 +70,7 @@ PongState *MatchRunState::run(PongContext &ctx)
         // A point resets the speed ramp for the next serve.
         ctx.ball->resetGameSpeed();
         ctx.ball->resetSpeeds();
+        ctx.ball->beginGoalSync();
 
         if (ctx.score.checkForWinner())
         {
@@ -80,7 +81,16 @@ PongState *MatchRunState::run(PongContext &ctx)
             return &alignBallEndState();
         }
 
-        sleep_ms(1000);
+        // Let the ball finish its goal motion while keeping Y synchronized
+        // with the X wall stop, then pause briefly before re-aligning.
+        const uint32_t goalStartedAt = millis();
+        while ((uint32_t)(millis() - goalStartedAt) < 1000u ||
+               ctx.ball->isRunning())
+        {
+            ctx.ball->updateGoalSync();
+            sleep_ms(1);
+        }
+
         ctx.shooter = nextShooter;
         return &alignBallState();
     }

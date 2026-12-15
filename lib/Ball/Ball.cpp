@@ -247,6 +247,56 @@ void Ball::resetSpeeds()
     this->_yStepper->setMaxSpeed(this->_maxSpeed);
 }
 
+void Ball::beginGoalSync()
+{
+    _goalSyncActive = true;
+    _goalYStopScheduled = false;
+}
+
+void Ball::updateGoalSync()
+{
+    if (!_goalSyncActive)
+    {
+        return;
+    }
+
+    if (this->_xStepper == NULL || this->_yStepper == NULL)
+    {
+        _goalSyncActive = false;
+        return;
+    }
+
+    if (!_xStepper->isRunning())
+    {
+        _goalSyncActive = false;
+        return;
+    }
+
+    if (_goalYStopScheduled || !_yStepper->isRunning())
+    {
+        return;
+    }
+
+    const float xTime = _xStepper->timeToTargetSeconds();
+    const float yTime = _yStepper->timeToTargetSeconds();
+
+    // Y finishes before (or with) X naturally; no synchronization needed.
+    if (yTime <= xTime)
+    {
+        return;
+    }
+
+    // Y would keep moving after X reaches the goal wall. Wait until stopping Y
+    // now would finish around the same time as X, then brake Y to rest at the
+    // correct place instead of letting it run on or retargeting it abruptly.
+    const float yStopTime = _yStepper->timeToStopSeconds();
+    if (xTime <= yStopTime)
+    {
+        _yStepper->stop();
+        _goalYStopScheduled = true;
+    }
+}
+
 void Ball::run()
 {
     this->_xStepper->run();

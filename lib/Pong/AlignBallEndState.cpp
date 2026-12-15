@@ -28,6 +28,8 @@ public:
 
     PongState *run(PongContext &ctx) override
     {
+        ctx.ball->updateGoalSync();
+
         if (ctx.ball->isRunning())
         {
             return NULL;

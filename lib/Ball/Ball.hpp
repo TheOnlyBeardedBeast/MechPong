@@ -99,9 +99,17 @@ public:
 
     void increaseSpeed();
     void resetGameSpeed();
+
+    /// @brief Start synchronizing the Y axis end with the X goal wall.
+    void beginGoalSync();
+
+    /// @brief Call while the ball moves to a goal to keep both axes synced.
+    void updateGoalSync();
 private:
     const PongConfig *_config = nullptr;
     int _maxSpeed = 0;
     // 4-bit hit counter for the speed ramp; stops at speedCounterMax.
     uint8_t _speedCounter = 0;
+    bool _goalSyncActive = false;
+    bool _goalYStopScheduled = false;
 };

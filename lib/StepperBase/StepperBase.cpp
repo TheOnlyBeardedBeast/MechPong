@@ -470,6 +470,79 @@ float StepperBase::speed()
     return _speed;
 }
 
+float StepperBase::timeToStopSeconds()
+{
+    Guard guard(*this);
+    if (_acceleration <= 0.0f)
+    {
+        return 0.0f;
+    }
+    return fabs(_speed) / _acceleration;
+}
+
+float StepperBase::timeToTargetSeconds()
+{
+    Guard guard(*this);
+    const long distance = _targetPos - _currentPos;
+    const float d = fabs((float)distance);
+    const float a = _acceleration;
+    const float vmax = _maxSpeed;
+
+    if (d <= 0.5f || a <= 0.0f || vmax <= 0.0f)
+    {
+        return 0.0f;
+    }
+
+    float v = fabs(_speed);
+    if (v > vmax)
+    {
+        v = vmax;
+    }
+
+    // Only the goal-synchronization path uses this estimate, where both axes
+    // move toward their targets. If an axis is reversing, fall back to the
+    // current braking time.
+    const bool towardTarget =
+        (distance > 0 && _speed >= 0.0f) ||
+        (distance < 0 && _speed <= 0.0f);
+    if (!towardTarget && v > 0.0f)
+    {
+        return v / a;
+    }
+
+    const float stopDist = (v * v) / (2.0f * a);
+    if (d <= stopDist)
+    {
+        float remaining = v * v - 2.0f * a * d;
+        if (remaining < 0.0f)
+        {
+            remaining = 0.0f;
+        }
+        return (v - sqrtf(remaining)) / a;
+    }
+
+    const float accelDist = (vmax * vmax - v * v) / (2.0f * a);
+    const float decelDist = (vmax * vmax) / (2.0f * a);
+    if (d >= accelDist + decelDist)
+    {
+        return (vmax - v) / a +
+               (d - accelDist - decelDist) / vmax +
+               vmax / a;
+    }
+
+    // Triangular profile: accelerate from v to peak, then brake to the target.
+    float peak = sqrtf(a * d + 0.5f * v * v);
+    if (peak > vmax)
+    {
+        peak = vmax;
+    }
+    if (peak < v)
+    {
+        peak = v;
+    }
+    return (peak - v) / a + peak / a;
+}
+
 void StepperBase::step(long step)
 {
     (void)(step); // Unused
