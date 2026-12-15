@@ -1,6 +1,6 @@
 # MechPong
 
-MechPong is an electromechanical recreation of Atari's *Pong*. Instead of drawing
+MechPong is an electromechanical recreation of the classic game *Pong*. Instead of drawing
 the ball on a screen, a gantry carrying the ball is moved across a physical
 playfield by three stepper motors, while each player drives a motorized paddle
 with a rotary encoder. A Raspberry Pi Pico (RP2040) on a custom PCB runs the game
@@ -23,7 +23,7 @@ loop, motion control, collision prediction, scoring, and sound.
 - **Predictive collision detection** — hit detection projects where the ball and
   paddle will be when the ball reaches the contact line, compensating for
   acceleration and paddle motion.
-- **Atari-style gameplay** — the return angle depends on where the ball strikes
+- **Classic paddle gameplay** — the return angle depends on where the ball strikes
   the paddle, and the serve angle depends on paddle speed at launch.
 - **AI opponent** — hold a serve button for at least three seconds in standby to
   play against a predictive AI on the opposite paddle.
@@ -47,12 +47,18 @@ loop, motion control, collision prediction, scoring, and sound.
   by where the ball hits the paddle.
 - The first player to reach **5 points** wins. The machine then re-centers the
   playfield and returns to standby.
-- Ball speed follows the Atari-style hit counter controlled by
+- Ball speed follows the hit-counter speed ramp controlled by
   `PongConfig::speedScaling` in `lib/Utils/PongConfig.hpp`: each successful
-  paddle hit advances a 4-bit counter, and the speed steps non-linearly through
-  `speedLevels` for counter ranges 0–3, 4–7, 8–11, and 12+ (maximum). A base
-  speed keeps the slowest serve usable. The counter stops at `speedCounterMax`,
-  and a point resets it to 0. Set `speedScaling` to `false` for constant speed.
+  paddle hit advances a 4-bit counter, and the speed steps through four levels
+  for counter ranges 0–3, 4–7, 8–11, and 12+ (maximum). The four levels are
+  derived from the reference speed table (635–3175 step/s, scaled by
+  `MICRO_STEP`): level 0 starts at 635 step/s, the top level is selected by
+  `PongConfig::topSpeedIndex` (0–6, default 3 = 1717 step/s), and the
+  intermediate levels are spaced evenly across the table with interpolation.
+  Paddle maximum speed scales proportionally with the selected top speed
+  (1400 × `MICRO_STEP` at the default level 3). The counter stops at
+  `speedCounterMax`, and a point resets it to 0. Set `speedScaling` to `false`
+  for constant top speed.
 - The AI predicts where the ball will meet its paddle, including wall bounces,
   and moves the paddle there. `PongConfig::aiSkill` (0–100) controls how
   responsive and accurate it is: higher values poll faster, use more of the
@@ -145,7 +151,8 @@ Runtime-tunable values live in `struct PongConfig`
 (`lib/Utils/PongConfig.hpp`):
 
 - playfield geometry and paddle dimensions,
-- speed levels, accelerations and paddle maximum speed,
+- top speed selection (derived speed levels and scaled paddle maximum speed),
+  accelerations,
 - button gesture durations, AI skill and AI serve delay,
 - calibration speeds, backoff distance and timeout,
 - stepper driver enable settle delay.
