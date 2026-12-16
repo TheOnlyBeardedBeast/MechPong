@@ -7,6 +7,7 @@
 #include <PongConfig.hpp>
 #include <PongPlayer.hpp>
 #include <ScoreBoard.hpp>
+#include <Telemetry.hpp>
 #include <WavTrigger.hpp>
 
 /// @brief State shared by all PongState implementations.
@@ -17,6 +18,23 @@ struct PongContext
     ScoreBoard score;
     WavTrigger *sound = NULL;
     const PongConfig *config = nullptr;
+    Telemetry *telemetry = nullptr;
+
+    /// @brief Emit a timestamped gameplay event when telemetry is enabled.
+    void emitEvent(TelemetryEvent event, uint8_t arg = 0,
+                   uint16_t detail = 0) const
+    {
+#if TELEMETRY_ENABLED
+        if (telemetry != nullptr)
+        {
+            telemetry->publishEvent(event, arg, detail);
+        }
+#else
+        (void)event;
+        (void)arg;
+        (void)detail;
+#endif
+    }
 
     const PongConfig &cfg() const
     {

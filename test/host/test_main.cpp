@@ -14,6 +14,7 @@
 #include <StepperBase.hpp>
 #include <StepperEnable.hpp>
 #include <Switch.hpp>
+#include <Telemetry.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -717,6 +718,196 @@ void testScoreBoard()
     EXPECT(badWin.isValid());
 }
 
+void testTelemetry()
+{
+    host_reset_time();
+
+    const uint8_t crcInput[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    EXPECT(Telemetry::crc8(crcInput, sizeof(crcInput)) == 0xF4u);
+    EXPECT(static_cast<uint8_t>(TelemetryEvent::PaddleHit) == 0x01);
+    EXPECT(static_cast<uint8_t>(TelemetryEvent::WallBounce) == 0x02);
+    EXPECT(static_cast<uint8_t>(TelemetryEvent::Goal) == 0x03);
+    EXPECT(static_cast<uint8_t>(TelemetryEvent::StateChanged) == 0x04);
+    EXPECT(static_cast<uint8_t>(TelemetryEvent::Serve) == 0x05);
+    EXPECT(static_cast<uint8_t>(TelemetryEvent::MatchEnd) == 0x06);
+
+    TelemetrySample sample;
+    sample.timeUs = 0x12345678u;
+    sample.ballX = 1000;
+    sample.ballY = -5;
+    sample.paddle0 = 2040;
+    sample.paddle1 = -1;
+    sample.state = 6;
+
+    uint8_t frame[Telemetry::FRAME_SIZE] = {};
+    Telemetry::encodeFrame(frame, sample, 7);
+
+    EXPECT(Telemetry::FRAME_SIZE == 18);
+    EXPECT(frame[0] == 0xA5);
+    EXPECT(frame[1] == 0x5A);
+    EXPECT(frame[2] == Telemetry::FRAME_POSITION);
+    EXPECT(frame[3] == 7);
+    EXPECT(frame[4] == 0x78);
+    EXPECT(frame[5] == 0x56);
+    EXPECT(frame[6] == 0x34);
+    EXPECT(frame[7] == 0x12);
+    // 1000 = 0x03E8
+    EXPECT(frame[8] == 0xE8);
+    EXPECT(frame[9] == 0x03);
+    // -5 = 0xFFFB
+    EXPECT(frame[10] == 0xFB);
+    EXPECT(frame[11] == 0xFF);
+    // 2040 = 0x07F8
+    EXPECT(frame[12] == 0xF8);
+    EXPECT(frame[13] == 0x07);
+    // -1 = 0xFFFF
+    EXPECT(frame[14] == 0xFF);
+    EXPECT(frame[15] == 0xFF);
+    EXPECT(frame[16] == 6);
+    EXPECT(frame[17] == Telemetry::crc8(frame, Telemetry::FRAME_SIZE - 1));
+
+    uint8_t eventFrame[Telemetry::FRAME_SIZE] = {};
+    Telemetry::encodeEventFrame(eventFrame, 0x0A0B0C0Du,
+                                TelemetryEvent::PaddleHit, 1, 150, 9);
+    EXPECT(eventFrame[0] == 0xA5);
+    EXPECT(eventFrame[1] == 0x5A);
+    EXPECT(eventFrame[2] == Telemetry::FRAME_EVENT);
+    EXPECT(eventFrame[3] == 9);
+    EXPECT(eventFrame[4] == 0x0D);
+    EXPECT(eventFrame[5] == 0x0C);
+    EXPECT(eventFrame[6] == 0x0B);
+    EXPECT(eventFrame[7] == 0x0A);
+    EXPECT(eventFrame[8] == (uint8_t)TelemetryEvent::PaddleHit);
+    EXPECT(eventFrame[9] == 1);
+    EXPECT(eventFrame[10] == 150);
+    EXPECT(eventFrame[11] == 0);
+    for (size_t i = 12; i < 17; i++)
+    {
+        EXPECT(eventFrame[i] == 0);
+    }
+    EXPECT(eventFrame[17] ==
+           Telemetry::crc8(eventFrame, Telemetry::FRAME_SIZE - 1));
+
+    Serial1.reset();
+    Telemetry telemetry;
+    telemetry.begin(30);
+    EXPECT(Serial1.txPin == TELEMETRY_TX_PIN);
+    EXPECT(Serial1.rxPin == TELEMETRY_RX_PIN);
+    EXPECT(Serial1.baud == TELEMETRY_BAUD);
+
+    // 30 Hz scheduling: first call samples immediately, then every 33333 us.
+    EXPECT(telemetry.sampleDue(1000000u));
+    EXPECT(!telemetry.sampleDue(1010000u));
+    EXPECT(!telemetry.sampleDue(1033332u));
+    EXPECT(telemetry.sampleDue(1033333u));
+
+    sample.timeUs = 1033333u;
+    EXPECT(telemetry.publish(sample));
+    EXPECT(telemetry.pendingBytes() == Telemetry::FRAME_SIZE);
+    EXPECT(Serial1.length == 0);
+
+    telemetry.flush();
+    EXPECT(Serial1.length == Telemetry::FRAME_SIZE);
+    EXPECT(telemetry.pendingBytes() == 0);
+    EXPECT(telemetry.sentFrames() == 1);
+    EXPECT(telemetry.droppedFrames() == 0);
+    EXPECT(Serial1.data[3] == 0);
+
+    // Backpressure: a full Serial1 output must not block or lose the queued
+    // frame; it stays buffered until space opens up.
+    Serial1.reset();
+    Serial1.length = sizeof(Serial1.data);
+    EXPECT(telemetry.publish(sample));
+    telemetry.flush();
+    EXPECT(Serial1.length == sizeof(Serial1.data));
+    EXPECT(telemetry.pendingBytes() == Telemetry::FRAME_SIZE);
+    EXPECT(telemetry.sentFrames() == 1);
+
+    // Fill the ring: 7 complete frames fit in 128 bytes. The 8th frame is
+    // dropped, but its sequence number is still consumed.
+    for (int i = 0; i < 6; i++)
+    {
+        EXPECT(telemetry.publish(sample));
+    }
+    EXPECT(telemetry.pendingBytes() == 7 * Telemetry::FRAME_SIZE);
+    EXPECT(!telemetry.publish(sample));
+    EXPECT(telemetry.droppedFrames() == 1);
+    EXPECT(telemetry.pendingBytes() == 7 * Telemetry::FRAME_SIZE);
+
+    // Drain with room available; the ring wraps while emitting 7 frames.
+    Serial1.reset();
+    telemetry.flush();
+    EXPECT(Serial1.length == 7 * Telemetry::FRAME_SIZE);
+    EXPECT(telemetry.pendingBytes() == 0);
+    EXPECT(telemetry.sentFrames() == 8);
+    for (size_t i = 0; i < 7; i++)
+    {
+        const size_t offset = i * Telemetry::FRAME_SIZE;
+        EXPECT(Serial1.data[offset] == Telemetry::SYNC0);
+        EXPECT(Serial1.data[offset + 1] == Telemetry::SYNC1);
+        EXPECT(Serial1.data[offset + 2] == Telemetry::FRAME_POSITION);
+        EXPECT(Serial1.data[offset + 3] == (uint8_t)(i + 1));
+        EXPECT(Serial1.data[offset + 17] ==
+               Telemetry::crc8(&Serial1.data[offset], Telemetry::FRAME_SIZE - 1));
+    }
+
+    // Sequence 8 was dropped; the next queued frame is 9.
+    EXPECT(telemetry.publish(sample));
+    telemetry.flush();
+    EXPECT(Serial1.length == 8 * Telemetry::FRAME_SIZE);
+    EXPECT(Serial1.data[7 * Telemetry::FRAME_SIZE + 3] == 9);
+    EXPECT(telemetry.sentFrames() == 9);
+
+    // Event frames carry the publish-time timestamp and event payload.
+    Serial1.reset();
+    Telemetry events;
+    events.begin(30);
+    host_set_millis(5000);
+    EXPECT(events.publishEvent(TelemetryEvent::WallBounce, 1, 1234));
+    events.flush();
+    EXPECT(Serial1.length == Telemetry::FRAME_SIZE);
+    EXPECT(Serial1.data[0] == Telemetry::SYNC0);
+    EXPECT(Serial1.data[1] == Telemetry::SYNC1);
+    EXPECT(Serial1.data[2] == Telemetry::FRAME_EVENT);
+    EXPECT(Serial1.data[3] == 0);
+    // 5,000,000 us = 0x004C4B40
+    EXPECT(Serial1.data[4] == 0x40);
+    EXPECT(Serial1.data[5] == 0x4B);
+    EXPECT(Serial1.data[6] == 0x4C);
+    EXPECT(Serial1.data[7] == 0x00);
+    EXPECT(Serial1.data[8] == (uint8_t)TelemetryEvent::WallBounce);
+    EXPECT(Serial1.data[9] == 1);
+    // 1234 = 0x04D2
+    EXPECT(Serial1.data[10] == 0xD2);
+    EXPECT(Serial1.data[11] == 0x04);
+    for (size_t i = 12; i < 17; i++)
+    {
+        EXPECT(Serial1.data[i] == 0);
+    }
+    EXPECT(Serial1.data[17] ==
+           Telemetry::crc8(Serial1.data, Telemetry::FRAME_SIZE - 1));
+
+    // Position and event frames interleave on one sequence counter.
+    Serial1.reset();
+    Telemetry mixed;
+    mixed.begin(30);
+    TelemetrySample pos;
+    pos.timeUs = 1000000u;
+    EXPECT(mixed.publish(pos));
+    host_set_millis(1001);
+    EXPECT(mixed.publishEvent(TelemetryEvent::PaddleHit, 0, 210));
+    EXPECT(mixed.publish(pos));
+    mixed.flush();
+    EXPECT(Serial1.length == 3 * Telemetry::FRAME_SIZE);
+    EXPECT(Serial1.data[2] == Telemetry::FRAME_POSITION);
+    EXPECT(Serial1.data[3] == 0);
+    EXPECT(Serial1.data[Telemetry::FRAME_SIZE + 2] == Telemetry::FRAME_EVENT);
+    EXPECT(Serial1.data[Telemetry::FRAME_SIZE + 3] == 1);
+    EXPECT(Serial1.data[2 * Telemetry::FRAME_SIZE + 2] ==
+           Telemetry::FRAME_POSITION);
+    EXPECT(Serial1.data[2 * Telemetry::FRAME_SIZE + 3] == 2);
+}
+
 void testPulseTrackerAverage()
 {
     PulseTracker tracker;
@@ -1088,6 +1279,7 @@ int main()
     testRuntimeConfiguration();
     testStepIntervalTable();
     testScoreBoard();
+    testTelemetry();
     testPongPlayerButtons();
     testPulseTrackerAverage();
     testEncoderIsrFiltering();

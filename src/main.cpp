@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <Configuration.hpp>
 #include <Pong.hpp>
 #include <StepperBase.hpp>
 #include <StepperEnable.hpp>
@@ -47,5 +48,10 @@ void loop1() {
     // forwarded to the paddle steppers here.
     Paddle::update();
   }
+#if TELEMETRY_ENABLED
+  // Sample on core 1 so telemetry keeps streaming while core 0 is blocked in
+  // a state transition (for example the goal hold after a point).
+  game->updateTelemetry();
+#endif
   sleep_ms(1);
 }

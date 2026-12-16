@@ -189,6 +189,10 @@ void loop()
         Paddle::update();
     }
 
+#if TELEMETRY_ENABLED
+    game->updateTelemetry();
+#endif
+
     // The PIO IRQ owns step timing, so the game loop does not need to poll at
     // kHz rates. Sleeping longer lets the Wokwi emulator idle between game
     // updates and keeps the simulated CPU/host load down.

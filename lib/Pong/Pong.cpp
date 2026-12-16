@@ -10,6 +10,24 @@
 #include <StepperEnable.hpp>
 #include <Switch.hpp>
 
+#if TELEMETRY_ENABLED
+namespace
+{
+int16_t clampTelemetryPosition(long value)
+{
+    if (value > 32767L)
+    {
+        return 32767;
+    }
+    if (value < -32768L)
+    {
+        return -32768;
+    }
+    return static_cast<int16_t>(value);
+}
+} // namespace
+#endif
+
 Pong::Pong() : Pong(defaultPongConfig())
 {
 }
@@ -83,6 +101,14 @@ Pong::Pong(const PongConfig &config) : _config(config)
     this->ctx.score.setWinScore(this->_config.winScore);
     this->ctx.score.renderAll();
 
+#if TELEMETRY_ENABLED
+    // Serial1 (GP16 TX / GP17 RX) is dedicated to the Luckfox once the audio
+    // and score displays run on the secondary Pico. This runs after
+    // WavTrigger::start() so the telemetry baud rate wins.
+    this->_telemetry.begin(TELEMETRY_RATE_HZ);
+    this->ctx.telemetry = &this->_telemetry;
+#endif
+
     this->state = &standByState();
     this->gameState = this->state->id();
     this->state->enter(this->ctx);
@@ -140,8 +166,12 @@ void Pong::run()
 
     if (next != NULL && next != this->state)
     {
+        const GameState previous = this->gameState;
         this->state = next;
         this->gameState = next->id();
+        this->ctx.emitEvent(TelemetryEvent::StateChanged,
+                            static_cast<uint8_t>(this->gameState),
+                            static_cast<uint16_t>(previous));
         next->enter(this->ctx);
         StepperEnable::setEnabled(this->gameState != GameState::STAND_BY,
                                   this->_config.stepperEnableSettleMs);
@@ -159,4 +189,33 @@ void Pong::run()
     }
 
     StatusLed::update(this->gameState, this->ctx.hasAi(), now);
+}
+
+void Pong::updateTelemetry()
+{
+#if TELEMETRY_ENABLED
+    if (this->ball == NULL || Paddle::instances[0] == NULL ||
+        Paddle::instances[1] == NULL)
+    {
+        return;
+    }
+
+    const uint32_t now = time_us_32();
+
+    if (this->_telemetry.sampleDue(now))
+    {
+        TelemetrySample sample;
+        sample.timeUs = now;
+        sample.ballX = clampTelemetryPosition(this->ball->getX());
+        sample.ballY = clampTelemetryPosition(this->ball->getY());
+        sample.paddle0 =
+            clampTelemetryPosition(Paddle::instances[0]->getPosition());
+        sample.paddle1 =
+            clampTelemetryPosition(Paddle::instances[1]->getPosition());
+        sample.state = static_cast<uint8_t>(this->gameState);
+        this->_telemetry.publish(sample);
+    }
+
+    this->_telemetry.flush();
+#endif
 }

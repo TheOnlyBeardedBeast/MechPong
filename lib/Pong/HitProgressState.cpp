@@ -35,7 +35,12 @@ public:
         else if (!ctx.wallBounceApplied)
         {
             ctx.wallBounceApplied = true;
+            const uint8_t wall = (y >= areaY) ? 1 : 0;
             ctx.ball->bounce();
+            ctx.emitEvent(
+                TelemetryEvent::WallBounce, wall,
+                static_cast<uint16_t>(
+                    constrain(ctx.ball->getX(), 0L, 65535L)));
             ctx.sound->trackPlayPoly(1);
         }
 
@@ -46,8 +51,11 @@ public:
         }
 
         ctx.ball->shootDeg(ctx.pendingShotAngle, false);
-        // The ball now reverses along X; play the hit sound only after the
-        // predicted paddle contact is committed.
+        // The ball now reverses along X; play the hit sound and report the
+        // event only after the predicted paddle contact is committed.
+        ctx.emitEvent(TelemetryEvent::PaddleHit,
+                      static_cast<uint8_t>(ctx.shooter),
+                      static_cast<uint16_t>(ctx.pendingShotAngle));
         ctx.sound->trackPlayPoly(2);
         return &serveProgressState();
     }

@@ -183,7 +183,9 @@ Configuration that is not runtime-injectable stays compile-time:
 - angle/trig table layout (`ANGLE_STEP`, `MIN_ANGLE_MUL`, `MAX_ANGLE_MUL`,
   `ANGLE_COUNT`, `DEG_RAD`) in `lib/Utils/Configuration.hpp`, because the
   lookup tables are sized and indexed at compile time;
-- fixed hardware pin assignments and the driver enable polarity.
+- fixed hardware pin assignments and the driver enable polarity;
+- `TELEMETRY_ENABLED` and the telemetry baud rate, pins and sample rate in
+  `lib/Utils/Configuration.hpp`.
 
 Sound effects are numbered tracks on the WAV Trigger's SD card:
 
@@ -207,10 +209,10 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
   the next state, or `NULL` to stay put.
 - `GameState` remains the public state id; `main.cpp` uses it to skip encoder
   target updates during calibration, when calibration owns the jog motion.
-- Core 1's `loop1()` forwards encoder targets to the paddle steppers and
-  services the PIO step IRQs (one per executed step); there is no stepper
-  polling loop. Main and core-1 loops sleep 1 ms between polls because the PIO
-  IRQ owns step timing.
+- Core 1's `loop1()` forwards encoder targets to the paddle steppers, services
+  the PIO step IRQs (one per executed step), and samples telemetry when
+  `TELEMETRY_ENABLED` is set; there is no stepper polling loop. Main and
+  core-1 loops sleep 1 ms between polls because the PIO IRQ owns step timing.
 - Shared motion state is guarded: `gameState`, `Paddle::attached`,
   `Paddle::futureTarget` and the encoder-enable flags are `volatile`, and each
   stepper uses a Pico SDK `critical_section` so the game loop, core 1 and the
@@ -296,6 +298,73 @@ updates `futureTarget`, which is applied to the paddle stepper by the core 1
 update loop, giving smooth, rate-limited paddle motion. Interrupts for an
 AI-controlled paddle are ignored.
 
+### Telemetry
+
+Position telemetry is compiled in by setting `TELEMETRY_ENABLED` to `1` in
+`lib/Utils/Configuration.hpp` (default `0`). It is off by default because
+`Serial1` (UART0, GP16 TX / GP17 RX) currently also drives the WAV Trigger and
+score displays at 57600 baud; enabling it reconfigures `Serial1` to
+`TELEMETRY_BAUD` (921600) and mixes binary frames into that bus, so enable it
+once those peripherals move to the secondary Pico.
+
+When enabled, `loop1()` calls `Pong::updateTelemetry()` each millisecond on
+core 1 so sampling continues while core 0 is blocked in a state transition.
+Position frames are emitted at `TELEMETRY_RATE_HZ` (default 30 Hz), and
+gameplay events are queued as they occur. Encoding and transmission are
+non-blocking: complete frames are queued in a 128-byte ring (guarded by a
+critical section because events come from core 0 and position sampling runs on
+core 1) and drained to `Serial1` only while `Serial1.availableForWrite()`
+reports room. When the ring is full the new frame is dropped and counted.
+
+Every frame is fixed at 18 bytes and little-endian. The first eight bytes are
+a common header, with byte 2 selecting the frame type:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 2 | Sync bytes `0xA5 0x5A` |
+| 2 | 1 | Frame type: `0x01` position, `0x02` event |
+| 3 | 1 | Sequence (increments per frame attempt of either type, including drops) |
+| 4 | 4 | `time_us_32()` timestamp (µs) |
+
+**Position frame (`0x01`)**
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 8 | 2 | Ball X (microsteps, `int16_t`) |
+| 10 | 2 | Ball Y (microsteps, `int16_t`) |
+| 12 | 2 | Player 1 paddle position (microsteps, `int16_t`) |
+| 14 | 2 | Player 2 paddle position (microsteps, `int16_t`) |
+| 16 | 1 | `GameState` enum value |
+| 17 | 1 | CRC-8 over bytes 0–16 (polynomial `0x07`, initial value `0x00`) |
+
+**Event frame (`0x02`)**
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 8 | 1 | Event code (see table below) |
+| 9 | 1 | Event argument |
+| 10 | 2 | Event detail (`uint16_t`, little-endian) |
+| 12 | 5 | Reserved, zero |
+| 17 | 1 | CRC-8 over bytes 0–16 (polynomial `0x07`, initial value `0x00`) |
+
+| Code | Event | Argument | Detail |
+| --- | --- | --- | --- |
+| `0x01` | Paddle hit | Paddle index (`0`/`1`) | Outgoing shot angle in degrees |
+| `0x02` | Wall bounce | Wall (`0` for `Y=0`, `1` for `Y=gameplayAreaY`) | Ball X in microsteps at contact |
+| `0x03` | Goal | Scoring player (`0`/`1`) | Packed scores: Player 1 in low byte, Player 2 in high byte |
+| `0x04` | State change | New `GameState` value | Previous `GameState` value |
+| `0x05` | Serve | Server (`0`/`1`) | Launch angle in degrees |
+| `0x06` | Match end | Winning player (`0`/`1`) | Final packed scores, same layout as Goal |
+
+At 30 Hz the position stream is 540 B/s. The `GameState` byte lets a renderer
+snap instead of interpolating across resets such as centering or ball
+alignment. Paddle-hit events are timestamped when the ball's X brake finishes
+at the contact line and the return shot is applied; wall-bounce events are
+timestamped when the ball reaches or rebounds off the top/bottom wall. Goal
+events fire as soon as the point is awarded, followed by MatchEnd when the
+winning score is reached; StateChanged fires on every state-machine
+transition (including after the post-goal settle delay).
+
 ### Audio
 
 Sound commands are written to the WAV Trigger on `Serial1`. `Pong::run()`
@@ -355,6 +424,7 @@ TX/RX pair as the WAV Trigger.
 | `lib/StepperBase` | Shared stepper motion control, travel limits, locking, and PIO step generation |
 | `lib/WavTrigger` | Robertsonics WAV Trigger serial control library |
 | `lib/ScoreBoard` | In-firmware score tracking and serial mechanical display output |
+| `lib/Telemetry` | Optional non-blocking binary position telemetry over `Serial1` |
 | `lib/Switch` | Limit switch / button wrapper |
 | `lib/Utils` | Runtime configuration, compile-time angles/geometry, game state, PIO program, math helpers |
 | `test/host` | Host-side unit tests and minimal Arduino/Pico mocks |

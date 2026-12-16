@@ -61,6 +61,8 @@ PongState *MatchServeState::run(PongContext &ctx)
 
     ctx.ball->resetGameSpeed();
     ctx.ball->shootDeg(angle, false);
+    ctx.emitEvent(TelemetryEvent::Serve, static_cast<uint8_t>(ctx.shooter),
+                  static_cast<uint16_t>(angle));
     ctx.sound->trackPlayPoly(2);
 
     return &serveProgressState();

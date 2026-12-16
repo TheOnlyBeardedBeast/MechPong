@@ -3,6 +3,7 @@
 #include <GameState.hpp>
 #include <PongConfig.hpp>
 #include <PongContext.hpp>
+#include <Telemetry.hpp>
 
 class PongState;
 
@@ -15,6 +16,12 @@ public:
     Pong();
     explicit Pong(const PongConfig &config);
     void run();
+
+    /// @brief Sample ball/paddle positions and service the Serial1 telemetry
+    /// link. Call from core 1 so sampling continues while core 0 is blocked
+    /// in a state transition. No-op unless TELEMETRY_ENABLED is set.
+    void updateTelemetry();
+
     bool isAiControlled(int side) const;
 
     /// @brief Active runtime configuration.
@@ -32,4 +39,7 @@ private:
     PongContext ctx;
     PongState *state = NULL;
     uint32_t _lastSoundUpdateMs = 0;
+#if TELEMETRY_ENABLED
+    Telemetry _telemetry;
+#endif
 };

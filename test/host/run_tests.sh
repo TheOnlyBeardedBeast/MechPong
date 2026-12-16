@@ -10,6 +10,7 @@ OUT="${TMPDIR:-/tmp}/mechpong_host_tests"
 "$CXX" -std=c++17 -O2 -Wall -Wextra \
     -Itest/host/mocks \
     -Ilib/Utils \
+    -Ilib/Telemetry \
     -Ilib/Ball \
     -Ilib/Paddle \
     -Ilib/StepperBase \
@@ -25,6 +26,7 @@ OUT="${TMPDIR:-/tmp}/mechpong_host_tests"
     lib/Utils/TrigTables.cpp \
     lib/Utils/PongConfig.cpp \
     lib/Utils/StepperEnable.cpp \
+    lib/Telemetry/Telemetry.cpp \
     lib/StepperBase/StepperBase.cpp \
     lib/StepperBase/Homing.cpp \
     lib/PongStepper/PongStepper.cpp \

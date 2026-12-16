@@ -61,6 +61,13 @@ PongState *MatchRunState::run(PongContext &ctx)
         ctx.sound->trackPlayPoly(3);
         ctx.score.incrementScore(ctx.shooter);
 
+        const uint8_t scorer = static_cast<uint8_t>(ctx.shooter);
+        const uint16_t packedScores =
+            static_cast<uint16_t>(ctx.score.getScore(0)) |
+            static_cast<uint16_t>(
+                static_cast<uint16_t>(ctx.score.getScore(1)) << 8);
+        ctx.emitEvent(TelemetryEvent::Goal, scorer, packedScores);
+
         Paddle::detachPaddles();
         Paddle::instances[0]->unsubScribe();
         Paddle::instances[1]->unsubScribe();
@@ -74,6 +81,7 @@ PongState *MatchRunState::run(PongContext &ctx)
 
         if (ctx.score.checkForWinner())
         {
+            ctx.emitEvent(TelemetryEvent::MatchEnd, scorer, packedScores);
             // Keep the winning score on the displays while the end state
             // holds for winnerHoldMs; the score is reset when centering begins.
             ctx.shooter = nextShooter;
@@ -100,7 +108,11 @@ PongState *MatchRunState::run(PongContext &ctx)
     // BOUNCE
     if (y >= cfg.gameplayAreaY || y <= 0)
     {
+        const uint8_t wall = (y >= cfg.gameplayAreaY) ? 1 : 0;
         ctx.ball->bounce();
+        ctx.emitEvent(
+            TelemetryEvent::WallBounce, wall,
+            static_cast<uint16_t>(constrain(ctx.ball->getX(), 0L, 65535L)));
         ctx.sound->trackPlayPoly(1);
         return &bounceProgressState();
     }

@@ -106,10 +106,35 @@ struct HostSerial1
 {
     uint8_t data[256] = {};
     size_t length = 0;
+    int txPin = -1;
+    int rxPin = -1;
+    unsigned long baud = 0;
 
     void reset()
     {
         length = 0;
+    }
+
+    bool setTX(int pin)
+    {
+        txPin = pin;
+        return true;
+    }
+
+    bool setRX(int pin)
+    {
+        rxPin = pin;
+        return true;
+    }
+
+    void begin(unsigned long value)
+    {
+        baud = value;
+    }
+
+    int availableForWrite() const
+    {
+        return (int)(sizeof(data) - length);
     }
 
     size_t write(uint8_t value)
