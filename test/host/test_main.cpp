@@ -730,6 +730,107 @@ void testPulseTrackerAverage()
     }
 
     EXPECT(average == 100000);
+
+    // During warm-up the average uses only the samples already stored, so a
+    // slow first pulse is not diluted by empty zero slots.
+    PulseTracker warmup;
+    EXPECT(warmup.addPulse(40000) == 40000);
+    EXPECT(warmup.addPulse(60000) == 50000);
+
+    // reset() clears the window and forgets the timestamp; reset(now) clears
+    // the window and sets a new time reference.
+    tracker.reset();
+    EXPECT(tracker.getLastPulseTime() == 0);
+    EXPECT(tracker.addPulse(8000) == 8000);
+
+    tracker.reset(123456);
+    EXPECT(tracker.getLastPulseTime() == 123456);
+    EXPECT(tracker.addPulse(1000) == 1000);
+}
+
+int simulatedEncoderRead(int pin)
+{
+    // PaddleFixture encoder wiring: P1 A/B = 1/0, P2 A/B = 14/15.
+    // B pins LOW make a rising edge on A increment futureTarget.
+    if (pin == 0 || pin == 15)
+    {
+        return LOW;
+    }
+    return HIGH;
+}
+
+void testEncoderIsrFiltering()
+{
+    host_reset_time();
+    PongConfig config;
+    config.encoderMinPulseWidthUs = 500;
+    PaddleFixture rig(&config);
+    rig.p0.initializeEncoder(1, 0);
+    rig.p1.initializeEncoder(14, 15);
+    rig.p0.futureTarget = 100;
+    rig.p1.futureTarget = 100;
+
+    host_digital_read_hook = simulatedEncoderRead;
+
+    // The first edge after attach only seeds the timestamp (uptime is already
+    // past the idle gap); then a normal pulse counts.
+    host_time_us = 1000000u;
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == 100);
+
+    host_advance_us(10000);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == 101);
+
+    // An edge inside the minimum pulse width is ignored as bounce and does
+    // not move the timestamp.
+    host_advance_us(100);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == 101);
+
+    host_advance_us(9900);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == 102);
+
+    // The minimum pulse width is runtime configurable; an interval equal to
+    // the threshold is accepted.
+    config.encoderMinPulseWidthUs = 2000;
+    host_advance_us(1500);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == 102);
+
+    host_advance_us(500);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == 103);
+
+    // Fill the window with fast pulses, then idle past the gap. The gap edge
+    // must clear stale fast samples so the following slow pulse is rejected
+    // immediately instead of being averaged against old samples.
+    for (int i = 0; i < 16; i++)
+    {
+        host_advance_us(10000);
+        Paddle::isrReadEncoder0();
+    }
+    const long fastTarget = rig.p0.futureTarget;
+    EXPECT(fastTarget == 119);
+
+    host_advance_us(300000);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == fastTarget);
+
+    host_advance_us(100000);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == fastTarget);
+
+    // attachPaddles() resets both trackers for the next match/point.
+    Paddle::attachPaddles();
+    const long attachedTarget = rig.p0.futureTarget;
+    EXPECT(attachedTarget == rig.p0._stepper->currentPosition());
+    host_advance_us(100000);
+    Paddle::isrReadEncoder0();
+    EXPECT(rig.p0.futureTarget == attachedTarget);
+
+    host_digital_read_hook = nullptr;
 }
 
 struct SimHomeSwitch
@@ -989,6 +1090,7 @@ int main()
     testScoreBoard();
     testPongPlayerButtons();
     testPulseTrackerAverage();
+    testEncoderIsrFiltering();
 
     if (g_failures == 0)
     {

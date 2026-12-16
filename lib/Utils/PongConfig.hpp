@@ -54,6 +54,12 @@ struct PongConfig
     // so the paddle remains fast enough as the ball top speed increases.
     uint16_t paddleMaxSpeedBase = 1400 * MICRO_STEP;
 
+    // Paddle encoder debounce: edges closer together than this many
+    // microseconds are ignored as contact bounce. 0 disables the bounce guard.
+    // The slow-turn filter rejects pulses whose 16-sample average exceeds
+    // 80000 us.
+    uint16_t encoderMinPulseWidthUs = 500;
+
     // Standby gestures and AI opponent tuning.
     uint16_t calibrationHoldMs = 1000;
     uint16_t aiHoldMs = 3000;

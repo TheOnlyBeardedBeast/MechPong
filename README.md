@@ -161,6 +161,8 @@ Runtime-tunable values live in `struct PongConfig`
 - winning-score hold time (`winnerHoldMs`, default 3000 ms),
 - points needed to win (`winScore`, default 5, valid 1–99),
 - calibration speeds, backoff distance and timeout,
+- encoder bounce threshold (`encoderMinPulseWidthUs`, default 500 µs; 0
+  disables the bounce guard),
 - stepper driver enable settle delay,
 - identification numbers of the four serial score display modules
   (`scoreDisplayIds`: Player 1 tens, Player 1 ones, Player 2 tens, Player 2
@@ -282,10 +284,17 @@ applied once X stops, so the predicted contact point matches the real one.
 ### Encoders
 
 Paddle encoders are read through GPIO interrupts using a rising-edge scheme with a
-16-sample moving-average pulse filter (`lib/Utils/PulseTracker.hpp`) to reject
-jitter and contact bounce. Encoder input updates `futureTarget`, which is applied
-to the paddle stepper by the core 1 update loop, giving smooth, rate-limited
-paddle motion. Interrupts for an AI-controlled paddle are ignored.
+16-sample moving-average pulse filter (`lib/Utils/PulseTracker.hpp`). The
+average is taken over the filled samples only, so a fresh or reset window is
+not biased toward zero. Edges closer than `PongConfig::encoderMinPulseWidthUs`
+(default 500 µs) are rejected as contact bounce without updating the timestamp
+or the window. After an idle gap longer than 250 ms the window is cleared and
+the edge only re-seeds the timestamp; pulses whose moving-average interval
+exceeds 80 ms (slow turning) are ignored. The filter window is also reset
+whenever the paddles are attached for a new match or point. Encoder input
+updates `futureTarget`, which is applied to the paddle stepper by the core 1
+update loop, giving smooth, rate-limited paddle motion. Interrupts for an
+AI-controlled paddle are ignored.
 
 ### Audio
 

@@ -16,6 +16,12 @@ namespace
 critical_section_t s_updateLock;
 volatile bool s_updateLockInitialized = false;
 
+// Encoder pulse intervals above this are treated as an idle gap: the moving
+// average window is cleared and the edge only re-seeds the timestamp.
+constexpr uint32_t ENCODER_IDLE_GAP_US = 250000;
+// Pulses whose moving-average interval exceeds this are ignored (slow turn).
+constexpr uint32_t ENCODER_SLOW_AVERAGE_US = 80000;
+
 struct UpdateLockGuard
 {
     UpdateLockGuard()
@@ -28,6 +34,34 @@ struct UpdateLockGuard
         critical_section_exit(&s_updateLock);
     }
 };
+
+// Returns true when an encoder edge should update futureTarget.
+// - Edges closer than the configured minimum pulse width are contact bounce;
+//   they neither change the timestamp nor enter the average window.
+// - A gap longer than ENCODER_IDLE_GAP_US clears stale samples and is not
+//   counted.
+// - Otherwise the interval enters the moving average and is accepted only if
+//   the average does not exceed ENCODER_SLOW_AVERAGE_US.
+bool encoderPulseAccepted(PulseTracker &tracker, const PongConfig &cfg)
+{
+    uint32_t now = time_us_32();
+    uint32_t dt = now - tracker.getLastPulseTime();
+
+    if (dt < cfg.encoderMinPulseWidthUs)
+    {
+        return false;
+    }
+
+    if (dt > ENCODER_IDLE_GAP_US)
+    {
+        tracker.reset(now);
+        return false;
+    }
+
+    tracker.setPulseTime(now);
+
+    return tracker.addPulse(dt) <= ENCODER_SLOW_AVERAGE_US;
+}
 } // namespace
 
 void Paddle::initialize()
@@ -178,18 +212,8 @@ void Paddle::isrReadEncoder0()
 
     auto& instance = *Paddle::instances[0]->ptA;
 
-    uint32_t now = time_us_32();
-    uint32_t dt = now - instance.getLastPulseTime();
-    instance.setPulseTime(now);
-
-    if(dt > 250000)
-    {
-        return;
-    }
-
-    uint32_t avg = instance.addPulse(dt);
-
-    if(avg > 80000)
+    if (!encoderPulseAccepted(
+            instance, Paddle::instances[0]->configuration()))
     {
         return;
     }
@@ -226,18 +250,8 @@ void Paddle::isrReadEncoder01()
 
     auto& instance = *Paddle::instances[0]->ptB;
 
-    uint32_t now = time_us_32();
-    uint32_t dt = now - instance.getLastPulseTime();
-    instance.setPulseTime(now);
-
-    if(dt > 250000)
-    {
-        return;
-    }
-
-    uint32_t avg = instance.addPulse(dt);
-
-    if(avg > 80000)
+    if (!encoderPulseAccepted(
+            instance, Paddle::instances[0]->configuration()))
     {
         return;
     }
@@ -263,18 +277,8 @@ void Paddle::isrReadEncoder10()
 
     auto& instance = *Paddle::instances[1]->ptA;
 
-    uint32_t now = time_us_32();
-    uint32_t dt = now - instance.getLastPulseTime();
-    instance.setPulseTime(now);
-
-    if(dt > 250000)
-    {
-        return;
-    }
-
-    uint32_t avg = instance.addPulse(dt);
-
-    if(avg > 80000)
+    if (!encoderPulseAccepted(
+            instance, Paddle::instances[1]->configuration()))
     {
         return;
     }
@@ -300,18 +304,8 @@ void Paddle::isrReadEncoder11()
 
     auto& instance = *Paddle::instances[1]->ptB;
 
-    uint32_t now = time_us_32();
-    uint32_t dt = now - instance.getLastPulseTime();
-    instance.setPulseTime(now);
-
-    if(dt > 250000)
-    {
-        return;
-    }
-
-    uint32_t avg = instance.addPulse(dt);
-
-    if(avg > 80000)
+    if (!encoderPulseAccepted(
+            instance, Paddle::instances[1]->configuration()))
     {
         return;
     }
@@ -422,6 +416,10 @@ void Paddle::attachPaddles()
         Paddle::attached = false;
         Paddle::instances[0]->futureTarget = Paddle::instances[0]->_stepper->currentPosition();
         Paddle::instances[1]->futureTarget = Paddle::instances[1]->_stepper->currentPosition();
+        Paddle::instances[0]->ptA->reset();
+        Paddle::instances[0]->ptB->reset();
+        Paddle::instances[1]->ptA->reset();
+        Paddle::instances[1]->ptB->reset();
         Paddle::attached = true;
     }
 
