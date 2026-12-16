@@ -43,9 +43,6 @@ Pong::Pong(const PongConfig &config) : _config(config)
     StepperEnable::begin();
     Paddle::initialize();
 
-    // GPIO 27 and 28 cant be used as input
-    // The board freezes
-    // Further information says 27 and 28 are reserved for external memory
     WavTrigger *sound = new WavTrigger();
     sound->start();
 
@@ -56,7 +53,16 @@ Pong::Pong(const PongConfig &config) : _config(config)
     this->ball = new Ball();
     this->ball->init(18, 19, 21, 20, &this->_config);
     this->ball->_xStepper->setCurrentPosition(-(long)cfg.ballWidthHalf());
+#if defined(PICO_RP2350B) || (defined(PICO_RP2350A) && !PICO_RP2350A)
+    // RP2350B boards such as the Waveshare RP2350B-Plus-W expose GPIO40/41/42
+    // on the Pico header positions used for GPIO26/27/28.
+    this->ball->limitSwitchX = new Switch(40);
+#else
+    // GPIO 27 and 28 cant be used as input
+    // The board freezes
+    // Further information says 27 and 28 are reserved for external memory
     this->ball->limitSwitchX = new Switch(26);
+#endif
     this->ball->limitSwitchY = new Switch(22);
 
     this->ball->_xStepper->initStepPio(pio0, 0, stepOffset);

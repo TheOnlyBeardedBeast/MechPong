@@ -5,7 +5,8 @@ the ball on a screen, a gantry carrying the ball is moved across a physical
 playfield by three stepper motors, while each player drives a motorized paddle
 with a rotary encoder. A Raspberry Pi Pico 2 (RP2350) on a custom PCB runs the
 game loop, motion control, collision prediction, scoring, and sound; the
-firmware also builds for the original Pico (RP2040).
+firmware also builds for the original Pico (RP2040) and the Waveshare
+RP2350B-Plus-W (RP2350B).
 
 ## Features
 
@@ -124,15 +125,17 @@ The Pico 2 is mounted on the custom MechPong PCB; fabrication files are in `PCB/
 
 ### Pin assignments
 
-The machine uses a Raspberry Pi Pico 2 (RP2350); the firmware also has a Pico
-(RP2040) environment. The boards share the same pinout, and pin assignments are
-defined in `Pong::Pong()` in `lib/Pong/Pong.cpp`:
+The machine uses a Raspberry Pi Pico 2 (RP2350); the firmware also has Pico
+(RP2040) and Waveshare RP2350B-Plus-W (RP2350B) environments. Pin assignments
+are defined in `Pong::Pong()` in `lib/Pong/Pong.cpp`. On the RP2350B board the
+Pico header positions for GPIO26/27/28 carry GPIO40/41/42 instead, so the ball
+X limit switch uses GPIO40 there:
 
 | Function | GPIO |
 | --- | --- |
 | Ball X STEP / DIR | 18 / 19 |
 | Ball Y STEP / DIR | 21 / 20 |
-| Ball X limit switch | 26 |
+| Ball X limit switch | 26 (40 on RP2350B / Waveshare RP2350B-Plus-W) |
 | Ball Y limit switch | 22 |
 | Player 1 paddle STEP / DIR | 4 / 5 |
 | Player 1 encoder A / B | 1 / 0 |
@@ -144,7 +147,7 @@ defined in `Pong::Pong()` in `lib/Pong/Pong.cpp`:
 | Player 2 serve button | 13 |
 | WAV Trigger + score display UART TX / RX (`Serial1`, 57600 baud) | 16 / 17 |
 | Shared stepper driver enable | 8 |
-| Status LED | `LED_BUILTIN` |
+| Status LED | `LED_BUILTIN` (Pico GPIO25; Waveshare LED2 GPIO23) |
 
 `MICRO_STEP` and all playfield, ball, and paddle dimensions are expressed in
 microsteps. The default geometry values live in `lib/Utils/PongGeometry.h`
@@ -450,7 +453,8 @@ TX/RX pair as the WAV Trigger.
 | `PCB/PongBoard.zip.zip` | PCB fabrication archive (Gerbers, drills, fabrication data) |
 | `wokwi/pio-stepper-timer` | Standalone Wokwi PIO stepper-timer test project |
 | `wokwi/mechpong` | Wokwi game simulation with a custom STEP/DIR playfield display |
-| `platformio.ini` | PlatformIO environments (Pico 2 default and Pico) |
+| `platformio.ini` | PlatformIO environments (Pico 2 default, Pico 2B and Pico) |
+| `boards/`, `variants/` | Local PlatformIO board and pin variant for the Waveshare RP2350B-Plus-W |
 
 ## Building and flashing
 
@@ -472,15 +476,24 @@ pio run -t upload
 pio run -e pico2
 pio run -e pico2 -t upload
 
+# Waveshare RP2350B-Plus-W (RP2350B)
+pio run -e pico2b
+pio run -e pico2b -t upload
+
 # Raspberry Pi Pico (RP2040)
 pio run -e pico
 pio run -e pico -t upload
 ```
 
 `platformio.ini` sets `default_envs = pico2`, so a plain `pio run` builds the
-Pico 2 firmware. The firmware relies on RP2350/RP2040 PIO and the Arduino-Pico
-dual-core API; `pico` remains available for RP2040 boards and the Wokwi
-simulation.
+Pico 2 firmware. The `pico2b` environment uses the local board definition in
+`boards/waveshare_rp2350b_plus_w.json` and variant in
+`variants/waveshare_rp2350b_plus_w/pins_arduino.h`: it selects the RP2350B
+48-GPIO package, maps the onboard status LED (LED2) to GPIO23 and defines the
+board's GPIO40/41/42 header pins. When building for RP2350B, `Pong::Pong()` uses
+GPIO40 for the ball X limit switch instead of GPIO26. The firmware relies on
+RP2350/RP2040 PIO and the Arduino-Pico dual-core API; `pico` remains available
+for RP2040 boards and the Wokwi simulation.
 
 ### Host tests
 
@@ -494,8 +507,8 @@ bash test/host/run_tests.sh
 
 On Windows with MSVC, compile the same sources listed in `run_tests.sh` with
 `cl /std:c++17` and the `test/host/mocks` include directory. CI runs these tests
-alongside `pico2` (default), `pico`, and Wokwi firmware builds on every push and
-pull request.
+alongside `pico2` (default), `pico2b`, `pico`, and Wokwi firmware builds on
+every push and pull request.
 
 ## Simulation
 
@@ -549,7 +562,9 @@ both the firmware and the Wokwi display chip lives in
 - `ScoreBoard` tracks the score in firmware and drives the Alfa-Zeta serial
   mechanical 7-segment modules on `Serial1`.
 - GPIO 27 and 28 are not used; they are reserved on the Pico board
-  (see the comment in `Pong::Pong()`).
+  (see the comment in `Pong::Pong()`). On the Waveshare RP2350B-Plus-W the
+  corresponding header pins are GPIO41 and GPIO42, and GPIO40 replaces GPIO26
+  for the ball X limit switch.
 - The WAV Trigger SD card audio files are not part of this repository.
 
 ## License

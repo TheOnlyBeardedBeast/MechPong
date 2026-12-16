@@ -30,6 +30,9 @@ jobs:
       - name: Build Pico 2 firmware (default)
         run: pio run -e pico2
 
+      - name: Build Pico 2B firmware (Waveshare RP2350B)
+        run: pio run -e pico2b
+
       - name: Build Pico firmware
         run: pio run -e pico
 
