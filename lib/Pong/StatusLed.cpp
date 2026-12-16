@@ -56,8 +56,25 @@ void StatusLed::update(GameState state, bool aiMatch, uint32_t nowMs)
     }
 }
 
-void StatusLed::holdProgress(uint32_t heldMs, const PongConfig &config)
+void StatusLed::holdProgress(uint32_t heldMs, const PongConfig &config,
+                             bool demoGesture)
 {
+    if (demoGesture)
+    {
+        // Distinct double blink while both serve buttons are held for the
+        // demo gesture; solid once the threshold is reached.
+        if (heldMs >= config.demoHoldMs)
+        {
+            writeLed(true);
+        }
+        else
+        {
+            const uint32_t phase = heldMs % 600u;
+            writeLed((phase < 100u) || (phase >= 200u && phase < 300u));
+        }
+        return;
+    }
+
     if (heldMs >= config.aiHoldMs)
     {
         // Fast blink once the AI threshold is reached.

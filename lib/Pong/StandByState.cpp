@@ -34,36 +34,72 @@ void startMatch(PongContext &ctx)
 
 PongState *StandByState::run(PongContext &ctx)
 {
-    int clicker = -1;
+    PongPlayer *player0 = ctx.players[0];
+    PongPlayer *player1 = ctx.players[1];
 
-    uint32_t clickedTime = time_us_32();
-
-    if (ctx.players[0]->shootButtonR->isClicked())
-    {
-        clicker = 0;
-    }
-    else if (ctx.players[1]->shootButtonR->isClicked())
-    {
-        clicker = 1;
-    }
-
-    if (clicker == -1)
+    if (player0 == NULL || player1 == NULL ||
+        player0->shootButtonR == NULL || player1->shootButtonR == NULL)
     {
         return NULL;
     }
 
-    sleep_ms(10);
+    const bool pressed0 = player0->shootButtonR->isClicked();
+    const bool pressed1 = player1->shootButtonR->isClicked();
 
-    uint32_t heldTime = 0;
+    if (!pressed0 && !pressed1)
+    {
+        return NULL;
+    }
+
+    const uint32_t gestureStartUs = time_us_32();
+    const int clicker = pressed0 ? 0 : 1;
+
+    bool bothHeld = pressed0 && pressed1;
+    uint32_t bothStartUs = bothHeld ? gestureStartUs : 0;
+
+    sleep_ms(10);
 
     while (ctx.players[clicker]->shootButtonR->isClicked())
     {
-        heldTime = (time_us_32() - clickedTime) / 1000;
-        StatusLed::holdProgress(heldTime, ctx.cfg());
+        const uint32_t now = time_us_32();
+        const bool bothNow = player0->shootButtonR->isClicked() &&
+                             player1->shootButtonR->isClicked();
+
+        if (bothNow)
+        {
+            if (!bothHeld)
+            {
+                bothHeld = true;
+                bothStartUs = now;
+            }
+
+            const uint32_t bothHeldMs = (now - bothStartUs) / 1000u;
+
+            if (!ctx.calibrationFault &&
+                bothHeldMs >= (uint32_t)ctx.cfg().demoHoldMs)
+            {
+                // Demo gesture: both serve buttons held together. Both
+                // paddles are driven by the AI and play each other.
+                ctx.setAiDemo();
+                ctx.ai.reset();
+                startMatch(ctx);
+                return &centerState();
+            }
+
+            StatusLed::holdProgress(bothHeldMs, ctx.cfg(), true);
+        }
+        else
+        {
+            bothHeld = false;
+            bothStartUs = 0;
+            const uint32_t heldMs = (now - gestureStartUs) / 1000u;
+            StatusLed::holdProgress(heldMs, ctx.cfg(), false);
+        }
+
         sleep_ms(10);
     }
 
-    heldTime = (time_us_32() - clickedTime) / 1000;
+    const uint32_t heldTime = (time_us_32() - gestureStartUs) / 1000;
     StatusLed::set(true);
 
     const PongConfig &cfg = ctx.cfg();

@@ -102,4 +102,13 @@ struct PongContext
             Paddle::setEncoderEnabled(i, controllers[i] != Player::AI);
         }
     }
+
+    /// @brief Demo mode: both paddles are AI-controlled and play each other.
+    void setAiDemo()
+    {
+        controllers[0] = Player::AI;
+        controllers[1] = Player::AI;
+        Paddle::setEncoderEnabled(0, false);
+        Paddle::setEncoderEnabled(1, false);
+    }
 };

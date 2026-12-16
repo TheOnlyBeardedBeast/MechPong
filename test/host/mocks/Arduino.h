@@ -140,6 +140,16 @@ struct HostSerial1
         return (int)(sizeof(data) - length);
     }
 
+    int available() const
+    {
+        return 0;
+    }
+
+    int read()
+    {
+        return -1;
+    }
+
     size_t write(uint8_t value)
     {
         if (length < sizeof(data))

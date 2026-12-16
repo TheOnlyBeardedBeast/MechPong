@@ -20,6 +20,7 @@ constexpr int AUTO_SWITCH_PIN = 6;
 
 constexpr uint32_t BUTTON_PRESS_MS = 120;
 constexpr uint32_t PRESS_COOLDOWN_MS = 220;
+constexpr uint32_t DEMO_RELEASE_MARGIN_MS = 100;
 
 constexpr uint32_t AUTO_START_DELAY_MS = 3000;
 constexpr uint32_t AUTO_SERVE_DELAY_MS = 1200;
@@ -27,12 +28,19 @@ constexpr uint32_t AUTO_SERVE_DELAY_MS = 1200;
 GameState lastState = GameState::STAND_BY;
 uint32_t lastActionMs = 0;
 uint32_t pressStartMs = 0;
+uint32_t pressDurationMs = PRESS_COOLDOWN_MS;
 bool pressing = false;
 
 bool autoEnabled()
 {
-    // Slide switch to GND: left = auto, right = use the encoders.
+    // Slide switch to GND: left = auto demo, right = use the encoders.
     return digitalRead(AUTO_SWITCH_PIN) == LOW;
+}
+
+bool demoMode()
+{
+    return game != nullptr && game->isAiControlled(0) &&
+           game->isAiControlled(1);
 }
 
 int64_t releaseButton(alarm_id_t id, void *user_data)
@@ -46,14 +54,19 @@ int64_t releaseButton(alarm_id_t id, void *user_data)
     return 0;
 }
 
-void beginPress(int pin)
+void beginHold(int pin, uint32_t durationMs)
 {
     // The Switch objects configured the pin as an input with a pull-up. Drive
     // it low for a moment to simulate a button press; an alarm restores the
     // input even while the game state machine is blocking in sleep_ms().
     gpio_put(pin, 0);
     gpio_set_dir(pin, GPIO_OUT);
-    add_alarm_in_ms(BUTTON_PRESS_MS, releaseButton, (void *)(uintptr_t)pin, false);
+    add_alarm_in_ms(durationMs, releaseButton, (void *)(uintptr_t)pin, false);
+}
+
+void beginPress(int pin)
+{
+    beginHold(pin, BUTTON_PRESS_MS);
 }
 
 void autoInput()
@@ -68,7 +81,7 @@ void autoInput()
 
     if (pressing)
     {
-        if (now - pressStartMs >= PRESS_COOLDOWN_MS)
+        if (now - pressStartMs >= pressDurationMs)
         {
             pressing = false;
         }
@@ -82,20 +95,27 @@ void autoInput()
 
     if (lastState == GameState::STAND_BY && now - lastActionMs >= AUTO_START_DELAY_MS)
     {
-        // Either player's button starts a match; pressing both covers the
-        // randomly selected shooter when the serve state is reached.
-        beginPress(P1_BUTTON_PIN);
-        beginPress(P2_BUTTON_PIN);
+        // Hold both serve buttons for the demo gesture so the production
+        // firmware enters two-AI demo mode. The alarm releases the simulated
+        // buttons even while StandByState is polling the pins.
+        const uint32_t holdMs =
+            (uint32_t)game->configuration().demoHoldMs + DEMO_RELEASE_MARGIN_MS;
+        beginHold(P1_BUTTON_PIN, holdMs);
+        beginHold(P2_BUTTON_PIN, holdMs);
         pressing = true;
         pressStartMs = now;
+        pressDurationMs = holdMs;
         lastActionMs = now;
     }
-    else if (lastState == GameState::MATCH_SERVE && now - lastActionMs >= AUTO_SERVE_DELAY_MS)
+    else if (!demoMode() && lastState == GameState::MATCH_SERVE &&
+             now - lastActionMs >= AUTO_SERVE_DELAY_MS)
     {
+        // Fallback for a manually started two-player match with auto enabled.
         beginPress(P1_BUTTON_PIN);
         beginPress(P2_BUTTON_PIN);
         pressing = true;
         pressStartMs = now;
+        pressDurationMs = PRESS_COOLDOWN_MS;
         lastActionMs = now;
     }
 }
@@ -144,7 +164,8 @@ void autoPaddles()
 
     for (int i = 0; i < 2; i++)
     {
-        // Let the production AI drive its own paddle.
+        // Let the production AI drive its own paddle(s), including both
+        // paddles in demo mode.
         if (!game->isAiControlled(i))
         {
             Paddle::instances[i]->futureTarget = target;

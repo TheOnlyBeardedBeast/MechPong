@@ -15,7 +15,7 @@ keeps the step IRQ on core 1.
 
 | File | Purpose |
 | --- | --- |
-| `src/main.cpp` | Single-core firmware: game loop, PIO IRQ enable, auto-play helpers |
+| `src/main.cpp` | Single-core firmware: game loop, PIO IRQ enable, auto demo helper |
 | `chips/mechpong-display.chip.c` | Custom chip: STEP/DIR integration and framebuffer drawing |
 | `chips/mechpong-display.chip.json` | Chip pinout and 320x200 display definition |
 | `chips/mechpong-scoreboard.chip.c` | Custom chip: serial mechanical 7-segment scoreboard |
@@ -59,19 +59,21 @@ wokwi-cli chip compile chips/mechpong-scoreboard.chip.c -o chips/mechpong-scoreb
 | --- | --- |
 | `btnP1` / `btnP2` | Player 1 / player 2 serve and start buttons (GP2 / GP13) |
 | `enc1` / `enc2` | Player 1 / player 2 rotary encoders (GP1,0 / GP14,15) |
-| `autoSw` | Slide left = auto-play, right = manual paddles/buttons |
+| `autoSw` | Slide left = AI demo mode, right = manual paddles/buttons |
 
-With the auto switch in the left position the simulation starts a two-player
-match by itself, serves, and moves both paddles to follow the ball, producing a
-rally without any input. Slide the switch right to drive the paddles with the
-rotary encoders and start/serve with the buttons.
+With the auto switch in the left position the simulation holds both serve
+buttons for the configured demo gesture (`PongConfig::demoHoldMs`, 10 seconds by
+default) and enters demo mode, where the production `PongAi` controls both
+paddles and plays an AI-vs-AI rally without any input. Slide the switch right to
+drive the paddles with the rotary encoders and start/serve with the buttons.
 
 Button holds follow the real machine: a short press starts a two-player match,
-holding for 1–3 seconds runs calibration, and holding for at least 3 seconds
-starts a match against the AI on the opposite paddle. In AI mode the auto-play
-helper leaves the AI paddle to the production `PongAi` controller; the human
-paddle can still be driven by its encoder (with the auto switch right) or by the
-auto-play helper (with the switch left).
+holding for 1–3 seconds runs calibration, holding for at least 3 seconds starts
+a match against the AI on the opposite paddle, and holding both serve buttons
+together for at least `demoHoldMs` (default 10 seconds) starts demo mode with two
+AIs. In AI or demo mode the auto-play helper leaves AI paddles to the production
+`PongAi` controller; any human paddle can still be driven by its encoder (with
+the auto switch right).
 
 To run the calibration sequence, hold a serve button for 1–3 seconds. The
 display chip simulates each axis's home limit switch: when an axis reaches its
@@ -156,9 +158,9 @@ frames.
   every 1 ms. Stepping is still driven by the PIO IRQs. Wokwi's CPU indicator is
   dominated by the RP2040 emulator itself — a high reading does not mean the
   real hardware firmware is overloaded.
-- AI mode can be tuned with `PongConfig::aiSkill` in
-  `lib/Utils/PongConfig.hpp`; higher values make the AI more responsive and
-  accurate.
+- AI mode (single opponent and two-AI demo) can be tuned with
+  `PongConfig::aiSkill` in `lib/Utils/PongConfig.hpp`; higher values make the AI
+  more responsive and accurate.
 - Host-side unit tests for motion prediction, speed scaling, collision math,
   runtime configuration and AI targeting can be run from the repository root
   with `bash test/host/run_tests.sh`.

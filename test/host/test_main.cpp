@@ -9,6 +9,8 @@
 #include <PongConfig.hpp>
 #include <PongContext.hpp>
 #include <PongPlayer.hpp>
+#include <PongState.hpp>
+#include <PongStates.hpp>
 #include <PulseTracker.hpp>
 #include <ScoreBoard.hpp>
 #include <StepperBase.hpp>
@@ -450,6 +452,172 @@ void testAiUpdateThrottle()
            expectedAiTarget(config, 600.0f, interval));
 
     ctx.setTwoPlayer();
+}
+
+void testAiDemoBothSides()
+{
+    host_reset_time();
+    PongConfig config;
+    PaddleFixture rig(&config);
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+
+    PongContext ctx;
+    ctx.ball = &ball;
+    ctx.config = &config;
+    ctx.setAiDemo();
+
+    EXPECT(ctx.hasAi());
+    EXPECT(ctx.isAiControlled(0));
+    EXPECT(ctx.isAiControlled(1));
+    EXPECT(ctx.isAiControlled(Player::Player1));
+    EXPECT(ctx.isAiControlled(Player::Player2));
+    EXPECT(!Paddle::encoderEnabled[0]);
+    EXPECT(!Paddle::encoderEnabled[1]);
+
+    Paddle::attached = true;
+    const long paddleCenter = config.paddleCenter();
+
+    // Ball heading left: P2's AI tracks the intercept, P1's AI recenters.
+    rig.p0.futureTarget = 0;
+    rig.p1.futureTarget = 0;
+    setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
+            (float)config.acceleration);
+    setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
+            (float)config.acceleration);
+
+    host_set_millis(0);
+    ctx.ai.reset();
+    ctx.ai.update(ctx, GameState::MATCH_RUN);
+
+    EXPECT_NEAR((long)rig.p0.futureTarget, paddleCenter, 0.01);
+    EXPECT_NEAR((long)rig.p1.futureTarget,
+                expectedAiTarget(config, 600.0f, 0), 1.0);
+
+    // Ball heading right: P1's AI tracks the intercept, P2's AI recenters.
+    rig.p0.futureTarget = 0;
+    rig.p1.futureTarget = 0;
+    setAxis(*ball._xStepper, 1000, config.gameplayAreaX, 1000.0f, 1000.0f,
+            (float)config.acceleration);
+    setAxis(*ball._yStepper, 800, 800, 0.0f, 1000.0f,
+            (float)config.acceleration);
+
+    host_set_millis(100);
+    ctx.ai.reset();
+    ctx.ai.update(ctx, GameState::MATCH_RUN);
+
+    EXPECT_NEAR((long)rig.p0.futureTarget,
+                expectedAiTarget(config, 800.0f, 100), 1.0);
+    EXPECT_NEAR((long)rig.p1.futureTarget, paddleCenter, 0.01);
+
+    // Leaving demo mode restores both encoders.
+    ctx.setTwoPlayer();
+    EXPECT(!ctx.hasAi());
+    EXPECT(!ctx.isAiControlled(0));
+    EXPECT(!ctx.isAiControlled(1));
+    EXPECT(Paddle::encoderEnabled[0]);
+    EXPECT(Paddle::encoderEnabled[1]);
+}
+
+uint32_t g_button0ReleaseUs = 0;
+uint32_t g_button1ReleaseUs = 0;
+bool g_standbyButtonsSimulated = false;
+
+int simulatedStandbyButtons(int pin)
+{
+    if (!g_standbyButtonsSimulated)
+    {
+        return HIGH;
+    }
+    if (pin == 2)
+    {
+        return host_time_us < g_button0ReleaseUs ? LOW : HIGH;
+    }
+    if (pin == 13)
+    {
+        return host_time_us < g_button1ReleaseUs ? LOW : HIGH;
+    }
+    return HIGH;
+}
+
+void testStandbyDemoGesture()
+{
+    host_reset_time();
+    PongConfig config;
+    PaddleFixture rig(&config);
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+    WavTrigger sound;
+    Switch button0(2);
+    Switch button1(13);
+    PongPlayer player0(&rig.p0, &button0, &button0);
+    PongPlayer player1(&rig.p1, &button1, &button1);
+
+    PongContext ctx;
+    ctx.ball = &ball;
+    ctx.players[0] = &player0;
+    ctx.players[1] = &player1;
+    ctx.sound = &sound;
+    ctx.config = &config;
+
+    host_digital_read_hook = simulatedStandbyButtons;
+    g_standbyButtonsSimulated = true;
+
+    // Holding both serve buttons through demoHoldMs enters two-AI demo mode.
+    host_reset_time();
+    g_button0ReleaseUs =
+        (uint32_t)config.demoHoldMs * 1000u + 100000u;
+    g_button1ReleaseUs = g_button0ReleaseUs;
+    PongState *next = standByState().run(ctx);
+    EXPECT(next == &centerState());
+    EXPECT(ctx.isAiControlled(0));
+    EXPECT(ctx.isAiControlled(1));
+    EXPECT(!Paddle::encoderEnabled[0]);
+    EXPECT(!Paddle::encoderEnabled[1]);
+    EXPECT((uint32_t)(host_time_us - 0u) >=
+           (uint32_t)(config.demoHoldMs + 2000u) * 1000u);
+
+    // Releasing both before the demo threshold does not start demo mode.
+    ctx.setTwoPlayer();
+    host_reset_time();
+    g_button0ReleaseUs =
+        (uint32_t)config.demoHoldMs * 1000u - 100000u;
+    g_button1ReleaseUs = g_button0ReleaseUs;
+    next = standByState().run(ctx);
+    EXPECT(next == &centerState());
+    EXPECT(ctx.isAiControlled(1));
+    EXPECT(!ctx.isAiControlled(0));
+    EXPECT(Paddle::encoderEnabled[0]);
+    EXPECT(!Paddle::encoderEnabled[1]);
+
+    // A short press of one serve button still starts a two-player match.
+    ctx.setTwoPlayer();
+    host_reset_time();
+    g_button0ReleaseUs = 100000u;
+    g_button1ReleaseUs = 0u;
+    next = standByState().run(ctx);
+    EXPECT(next == &centerState());
+    EXPECT(!ctx.hasAi());
+    EXPECT(!ctx.isAiControlled(1));
+    EXPECT(!ctx.isAiControlled(0));
+    EXPECT(Paddle::encoderEnabled[0]);
+    EXPECT(Paddle::encoderEnabled[1]);
+
+    // Holding one serve button past aiHoldMs still starts a single-AI match.
+    ctx.setTwoPlayer();
+    host_reset_time();
+    g_button0ReleaseUs =
+        ((uint32_t)config.aiHoldMs + 500u) * 1000u;
+    g_button1ReleaseUs = 0u;
+    next = standByState().run(ctx);
+    EXPECT(next == &centerState());
+    EXPECT(ctx.isAiControlled(1));
+    EXPECT(!ctx.isAiControlled(0));
+    EXPECT(Paddle::encoderEnabled[0]);
+    EXPECT(!Paddle::encoderEnabled[1]);
+
+    host_digital_read_hook = nullptr;
+    g_standbyButtonsSimulated = false;
 }
 
 void testPositionLimits()
@@ -1329,6 +1497,14 @@ void testRuntimeConfiguration()
     bad.calibrationHoldMs = 3000;
     bad.aiHoldMs = 3000;
     EXPECT(!bad.isValid());
+
+    bad = config;
+    bad.demoHoldMs = bad.aiHoldMs;
+    EXPECT(!bad.isValid());
+
+    const PongConfig defaults;
+    EXPECT(defaults.isValid());
+    EXPECT(defaults.demoHoldMs == 10000);
 }
 } // namespace
 
@@ -1342,6 +1518,8 @@ int main()
     testCollisionMath();
     testAiTracker();
     testAiUpdateThrottle();
+    testAiDemoBothSides();
+    testStandbyDemoGesture();
     testPositionLimits();
     testCalibrationTimeout();
     testStepperEnable();

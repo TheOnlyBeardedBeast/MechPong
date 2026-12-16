@@ -66,6 +66,9 @@ struct PongConfig
     // Standby gestures and AI opponent tuning.
     uint16_t calibrationHoldMs = 1000;
     uint16_t aiHoldMs = 3000;
+    // Both serve buttons held together for this long enter demo mode, where
+    // the AI controls both paddles.
+    uint16_t demoHoldMs = 10000;
     uint16_t aiServeDelayMs = 1000;
     uint8_t aiSkill = 75; // 0..100
 

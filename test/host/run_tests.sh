@@ -35,6 +35,20 @@ OUT="${TMPDIR:-/tmp}/mechpong_host_tests"
     lib/Paddle/Paddle.cpp \
     lib/Ball/Ball.cpp \
     lib/Pong/PongAi.cpp \
+    lib/Pong/AlignBallEndState.cpp \
+    lib/Pong/AlignBallState.cpp \
+    lib/Pong/BounceProgressState.cpp \
+    lib/Pong/CenterStandByState.cpp \
+    lib/Pong/HitProgressState.cpp \
+    lib/Pong/MatchInitState.cpp \
+    lib/Pong/MatchRunState.cpp \
+    lib/Pong/MatchServeState.cpp \
+    lib/Pong/ServeProgressState.cpp \
+    lib/Pong/StandByState.cpp \
+    lib/Pong/CenterState.cpp \
+    lib/Pong/CalibrationState.cpp \
+    lib/Pong/StatusLed.cpp \
+    lib/WavTrigger/WavTrigger.cpp \
     lib/PongPlayer/PongPlayer.cpp \
     lib/Switch/Switch.cpp \
     -o "$OUT"

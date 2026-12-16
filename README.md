@@ -28,6 +28,8 @@ firmware also builds for the original Pico (RP2040).
   the paddle, and the serve angle depends on paddle speed at launch.
 - **AI opponent** — hold a serve button for at least three seconds in standby to
   play against a predictive AI on the opposite paddle.
+- **AI demo mode** — hold both serve buttons together for at least ten seconds
+  in standby to run an AI-vs-AI match where both paddles are AI-controlled.
 - **Sound** — a Robertsonics WAV Trigger board plays effects over UART.
 - **Mechanical score displays** — four Alfa-Zeta / Flipdigits magnetic
   7-segment digit modules share the WAV Trigger UART and are addressed by
@@ -45,6 +47,9 @@ firmware also builds for the original Pico (RP2040).
   The player whose button was held keeps their paddle; the AI controls the other
   paddle. If the AI is selected to serve, it launches automatically after a short
   delay.
+- Hold both serve buttons together for at least `demoHoldMs` (default 10 s) to
+  enter demo mode. Both paddles are then AI-controlled and play each other;
+  encoder interrupts are ignored on both sides and the AI serves automatically.
 - During the serve state, press the shooter's button to launch the ball. The
   paddle's velocity at that moment biases the serve angle.
 - The ball bounces off the top and bottom walls; the return angle is determined
@@ -77,8 +82,9 @@ The on-board LED shows the machine state:
 - **Standby:** a short heartbeat pulse every 1.6 s.
 - **Button held:** solid while below 1 s, slow blink in the calibration range
   (1–3 s), and fast blink after 3 s when the AI gesture is armed.
+- **Both buttons held:** a double blink while the demo gesture is in progress.
 - **Two-player match / setup:** solid on.
-- **AI match:** a double pulse every 1.2 s.
+- **AI match / demo mode:** a double pulse every 1.2 s.
 - **Calibration:** solid on; a failed calibration flashes five short blinks.
 - After a failed calibration the machine stays in standby and only accepts a
   calibration hold (at least 1 s) until homing succeeds.
@@ -159,7 +165,8 @@ Runtime-tunable values live in `struct PongConfig`
 - top speed selection (derived speed levels and scaled paddle maximum speed),
   motion acceleration (`acceleration`) and paddle quick-stop acceleration
   (`quickStopAcceleration`),
-- button gesture durations, AI skill and AI serve delay,
+- button gesture durations (`calibrationHoldMs`, `aiHoldMs`, `demoHoldMs`),
+  AI skill and AI serve delay,
 - winning-score hold time (`winnerHoldMs`, default 3000 ms),
 - points needed to win (`winScore`, default 5, valid 1–99),
 - calibration speeds, backoff distance and timeout,
@@ -224,11 +231,13 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
 - `StepperEnable` holds GPIO 8 in the disabled state during startup and
   `STAND_BY`, and enables all stepper drivers with a short settle delay before
   any calibration, centering, or match state can move an axis.
-- In AI mode, `PongAi` writes the AI paddle's target from core 0 each game loop.
-  It shares the collision predictor's stepper model (`MotionPredict`) to
-  estimate the ball's Y position at its contact line, then lets the normal
-  `Paddle::update()` / stepper path move the paddle. The AI-side encoder
-  interrupts return early so they cannot race with the AI target updates.
+- In AI mode, `PongAi` writes the AI paddle target(s) from core 0 each game
+  loop. In demo mode both sides are AI-controlled and each paddle is updated
+  independently. The AI shares the collision predictor's stepper model
+  (`MotionPredict`) to estimate the ball's Y position at its contact line, then
+  lets the normal `Paddle::update()` / stepper path move the paddle. The
+  AI-side encoder interrupts return early so they cannot race with the AI
+  target updates.
 - `Pong` owns the game context, the two `PongPlayer` instances (paddle +
   buttons), the `ScoreBoard`, and the `WavTrigger`.
 
@@ -238,7 +247,7 @@ are:
 
 | State | Responsibility | Next |
 | --- | --- | --- |
-| `StandByState` | Wait for a serve button; short press starts a match, 1–3 s hold calibrates, ≥3 s starts an AI match; calibration fault restricts input to calibration | `CenterState`, `CalibrationState`, or stay |
+| `StandByState` | Wait for a serve button; short press starts a match, 1–3 s hold calibrates, ≥3 s starts an AI match, both buttons held for `demoHoldMs` start AI-vs-AI demo mode; calibration fault restricts input to calibration | `CenterState`, `CalibrationState`, or stay |
 | `CalibrationState` | Home both paddles and the ball, then center them | `CenterState` |
 | `CenterState` | Reset the score and center the paddles and ball | `MatchInitState` |
 | `MatchInitState` | Choose the server, place the ball on that side, attach the paddles | `MatchServeState` |
@@ -493,12 +502,12 @@ pull request.
 Two Wokwi projects live under `wokwi/`:
 
 - `wokwi/mechpong` runs the real game code on a simulated RP2040 Pico, draws the
-  ball
-  and paddles on a custom STEP/DIR playfield-display chip, emulates the four
-  active-low home limit switches so multi-pass calibration can be simulated,
-  and renders the four mechanical 7-segment score digits on a custom scoreboard
-  chip sharing `Serial1` with the WAV Trigger. See its README for the firmware
-  and chip build steps.
+  ball and paddles on a custom STEP/DIR playfield-display chip, emulates the
+  four active-low home limit switches so multi-pass calibration can be
+  simulated, and renders the four mechanical 7-segment score digits on a custom
+  scoreboard chip sharing `Serial1` with the WAV Trigger. With the auto switch
+  enabled it holds both serve buttons to demonstrate the two-AI demo mode. See
+  its README for the firmware and chip build steps.
 - `wokwi/pio-stepper-timer` is a focused test of the PIO step timing and IRQ.
 
 ## Calibration
