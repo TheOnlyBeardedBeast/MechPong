@@ -167,7 +167,7 @@ bool predictBallYAtContact(Ball *ball, long contactX, float *yOut,
         (float)xStepper->currentPosition(),
         xStepper->speed(),
         xStepper->maxSpeed(),
-        (float)config.ballAcceleration,
+        (float)config.acceleration,
         xStepper->targetPosition()
     };
 
@@ -175,7 +175,7 @@ bool predictBallYAtContact(Ball *ball, long contactX, float *yOut,
         (float)yStepper->currentPosition(),
         yStepper->speed(),
         yStepper->maxSpeed(),
-        (float)config.ballAcceleration,
+        (float)config.acceleration,
         yStepper->targetPosition()
     };
 
@@ -260,7 +260,7 @@ float predictBallY(Ball *ball, float seconds, const PongConfig &config)
         (float)stepper->currentPosition(),
         stepper->speed(),
         stepper->maxSpeed(),
-        (float)config.ballAcceleration,
+        (float)config.acceleration,
         stepper->targetPosition()
     };
 
@@ -275,7 +275,7 @@ float predictPaddleY(Paddle *paddle, float seconds, const PongConfig &config)
         (float)stepper->currentPosition(),
         stepper->speed(),
         stepper->maxSpeed(),
-        (float)config.paddleAcceleration,
+        (float)config.acceleration,
         stepper->targetPosition()
     };
 

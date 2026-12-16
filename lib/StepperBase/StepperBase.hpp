@@ -6,6 +6,15 @@
 
 constexpr uint16_t STEPPER_INTERVAL_TABLE_SIZE = 512;
 
+struct StepperIntervalTable;
+
+/// @brief Which of the two shared acceleration profiles a stepper uses.
+enum class StepperAccelerationProfile : uint8_t
+{
+    Normal = 0,
+    QuickStop = 1,
+};
+
 /// @brief Shared AccelStepper-style motion control with PIO step generation.
 ///
 /// moveTo() only changes the target. When the axis is idle it also primes the
@@ -25,6 +34,9 @@ public:
     StepperBase(uint8_t pin1 = 2, uint8_t pin2 = 3);
     virtual ~StepperBase();
 
+    StepperBase(const StepperBase &) = delete;
+    StepperBase &operator=(const StepperBase &) = delete;
+
     // Motion
     void moveTo(long absolute);
     void move(long relative);
@@ -38,9 +50,23 @@ public:
     // Speed and acceleration
     void setMaxSpeed(float speed);
     float maxSpeed();
-    void setAcceleration(float acceleration);
     void setSpeed(float speed);
     float speed();
+
+    /// @brief Build (or replace) the two shared acceleration tables.
+    ///
+    /// All steppers share two precomputed interval tables: one for normal
+    /// motion and one for the paddle quick-stop. Calling this with new values
+    /// rebuilds the two tables in place; call setAccelerationProfile() on the
+    /// steppers to refresh their cached acceleration parameters.
+    static void configureIntervalTables(float acceleration,
+                                        float quickStopAcceleration);
+
+    /// @brief Select the normal or quick-stop shared table without rebuilding.
+    void setAccelerationProfile(StepperAccelerationProfile profile);
+
+    /// @brief Shared precomputed step intervals (microseconds) in use, or null.
+    const float *intervalTable() const;
 
     /// @brief Estimated time (seconds) until the axis comes to rest if
     /// stop() is called now.
@@ -132,12 +158,6 @@ private:
     /// the next step.
     void onPioIrq();
 
-    /// @brief Precompute the acceleration step-interval profile.
-    ///
-    /// The profile depends only on acceleration; top speed is applied later by
-    /// clamping to _cmin. Rebuilt only when setAcceleration() changes.
-    void buildIntervalTable();
-
     /// @brief Shared PIO0_IRQ_0 handler; dispatches by IRQ flag.
     static void pioIrqHandler();
 
@@ -163,11 +183,11 @@ private:
     float _cn;
     float _cmin;
 
-    // Acceleration step intervals indexed by signed step counter _n:
+    // Shared acceleration step intervals indexed by signed step counter _n:
     // positive _n uses table[_n], negative _n (deceleration) uses
     // table[-_n - 1]. Entries beyond the table fall back to the recurrence
     // (low acceleration) or the minimum interval (long cruise).
-    float _intervalTable[STEPPER_INTERVAL_TABLE_SIZE];
+    StepperIntervalTable *_intervalTable = nullptr;
 
     bool shouldClear = false;
 

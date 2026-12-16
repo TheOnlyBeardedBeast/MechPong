@@ -30,10 +30,13 @@ void Ball::init(size_t stepX, size_t dirX, size_t stepY, size_t dirY,
     this->_yStepper = new PongStepper(stepY, dirY);
 
     this->_maxSpeed = cfg.speedScaling ? cfg.startSpeed() : cfg.topSpeed();
+    StepperBase::configureIntervalTables(
+        static_cast<float>(cfg.acceleration),
+        static_cast<float>(cfg.quickStopAcceleration));
     this->_xStepper->setMaxSpeed(cfg.topSpeed());
     this->_yStepper->setMaxSpeed(cfg.topSpeed());
-    this->_xStepper->setAcceleration(cfg.ballAcceleration);
-    this->_yStepper->setAcceleration(cfg.ballAcceleration);
+    this->_xStepper->setAccelerationProfile(StepperAccelerationProfile::Normal);
+    this->_yStepper->setAccelerationProfile(StepperAccelerationProfile::Normal);
 }
 
 void Ball::applyConfiguration()
@@ -54,10 +57,13 @@ void Ball::applyConfiguration()
     _maxSpeed = cfg.speedScaling ? cfg.speedForCounter(_speedCounter)
                                  : cfg.topSpeed();
 
+    StepperBase::configureIntervalTables(
+        static_cast<float>(cfg.acceleration),
+        static_cast<float>(cfg.quickStopAcceleration));
     this->_xStepper->setPositionLimits(0, cfg.gameplayAreaX);
     this->_yStepper->setPositionLimits(0, cfg.gameplayAreaY);
-    this->_xStepper->setAcceleration(cfg.ballAcceleration);
-    this->_yStepper->setAcceleration(cfg.ballAcceleration);
+    this->_xStepper->setAccelerationProfile(StepperAccelerationProfile::Normal);
+    this->_yStepper->setAccelerationProfile(StepperAccelerationProfile::Normal);
     this->resetSpeeds();
 }
 

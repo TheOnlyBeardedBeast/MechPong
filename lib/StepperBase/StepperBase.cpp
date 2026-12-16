@@ -6,6 +6,13 @@
 #include <hardware/pio_instructions.h>
 #include <pico/stdlib.h>
 
+struct StepperIntervalTable
+{
+    float acceleration;
+    float c0;
+    float interval[STEPPER_INTERVAL_TABLE_SIZE];
+};
+
 namespace
 {
 // The PIO runs at 1 MHz, so the command delay is in microseconds. One step
@@ -14,30 +21,50 @@ namespace
 constexpr uint32_t FIXED_OVERHEAD_US = 17;
 constexpr uint32_t MAX_DELAY_US = 0x7FFFFFFF;
 
-// Normalized acceleration interval profile: factor[0] = 1 and the following
-// entries follow the same recurrence as the old per-step calculation. It only
-// depends on the step index, so acceleration changes only rescale it by c0.
-struct IntervalFactors
-{
-    float value[STEPPER_INTERVAL_TABLE_SIZE];
-};
+constexpr uint8_t INTERVAL_TABLE_COUNT = 2;
 
-constexpr IntervalFactors makeIntervalFactors()
+// Exactly two shared tables: Normal and QuickStop. Steppers point at one of
+// them; a configuration change rebuilds both tables in place.
+struct IntervalTableSet
 {
-    IntervalFactors table{};
-    double interval = 1.0;
-    table.value[0] = 1.0f;
+    critical_section_t lock;
+    StepperIntervalTable tables[INTERVAL_TABLE_COUNT] = {};
 
-    for (uint16_t i = 1; i < STEPPER_INTERVAL_TABLE_SIZE; i++)
+    IntervalTableSet()
     {
-        interval -= (2.0 * interval) / ((4.0 * i) + 1.0);
-        table.value[i] = static_cast<float>(interval);
+        critical_section_init(&lock);
     }
 
-    return table;
+    ~IntervalTableSet()
+    {
+        critical_section_deinit(&lock);
+    }
+};
+
+IntervalTableSet &intervalTables()
+{
+    static IntervalTableSet set;
+    return set;
 }
 
-constexpr IntervalFactors INTERVAL_FACTORS = makeIntervalFactors();
+void buildIntervalTable(StepperIntervalTable &table, float acceleration)
+{
+    const float c0 =
+        static_cast<float>(0.676 * sqrt(2.0 / acceleration) * 1000000.0);
+
+    table.acceleration = acceleration;
+    table.c0 = c0;
+
+    // Full pulse-width profile in microseconds for this acceleration. Entries
+    // follow the same recurrence the per-step calculation used.
+    float interval = c0;
+    table.interval[0] = interval;
+    for (uint16_t i = 1; i < STEPPER_INTERVAL_TABLE_SIZE; i++)
+    {
+        interval -= (2.0f * interval) / ((4.0f * i) + 1.0f);
+        table.interval[i] = interval;
+    }
+}
 } // namespace
 
 StepperBase *StepperBase::_irqSlots[4] = {nullptr, nullptr, nullptr, nullptr};
@@ -60,7 +87,6 @@ StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
     _targetPos = 0;
     _speed = 0.0f;
     _maxSpeed = 1.0f;
-    _acceleration = 0.0f;
     _stepInterval = 0;
     _lastStepTime = 0;
     _minPulseWidth = 5;
@@ -73,6 +99,8 @@ StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
     _c0 = 0.0f;
     _cn = 0.0f;
     _cmin = 1.0f;
+    _acceleration = 1.0f;
+    _intervalTable = nullptr;
     _direction = false;
     _futureDirection = false;
 
@@ -89,8 +117,10 @@ StepperBase::StepperBase(uint8_t pin1, uint8_t pin2)
     pinMode(pin1, OUTPUT);
     pinMode(pin2, OUTPUT);
 
-    // Some reasonable default
-    setAcceleration(1);
+    // Some reasonable default acceleration. The interval table stays null
+    // until a profile from configureIntervalTables() is selected, so a bare
+    // stepper uses the recurrence fallback.
+    _c0 = static_cast<float>(0.676 * sqrt(2.0 / _acceleration) * 1000000.0);
 }
 
 StepperBase::~StepperBase()
@@ -322,29 +352,34 @@ void StepperBase::computeNewSpeed()
     {
         // Subsequent step. Works for accel (n is +_ve) and decel (n is -ve).
         bool fromTable = false;
+        const float *table =
+            _intervalTable != nullptr ? _intervalTable->interval : nullptr;
 
-        if (_n > 0)
+        if (table != nullptr)
         {
-            if (_n < (long)STEPPER_INTERVAL_TABLE_SIZE)
+            if (_n > 0)
             {
-                _cn = _intervalTable[_n];
-                fromTable = true;
+                if (_n < (long)STEPPER_INTERVAL_TABLE_SIZE)
+                {
+                    _cn = table[_n];
+                    fromTable = true;
+                }
+                else if (table[STEPPER_INTERVAL_TABLE_SIZE - 1] <= _cmin)
+                {
+                    // The table already covers intervals below the configured
+                    // top speed, so a long cruise just stays at _cmin.
+                    _cn = _cmin;
+                    fromTable = true;
+                }
             }
-            else if (_intervalTable[STEPPER_INTERVAL_TABLE_SIZE - 1] <= _cmin)
+            else
             {
-                // The table already covers intervals below the configured
-                // top speed, so a long cruise just stays at _cmin.
-                _cn = _cmin;
-                fromTable = true;
-            }
-        }
-        else
-        {
-            const long index = -_n - 1;
-            if (index < (long)STEPPER_INTERVAL_TABLE_SIZE)
-            {
-                _cn = _intervalTable[index];
-                fromTable = true;
+                const long index = -_n - 1;
+                if (index < (long)STEPPER_INTERVAL_TABLE_SIZE)
+                {
+                    _cn = table[index];
+                    fromTable = true;
+                }
             }
         }
 
@@ -363,12 +398,69 @@ void StepperBase::computeNewSpeed()
         _speed = -_speed;
 }
 
-void StepperBase::buildIntervalTable()
+void StepperBase::configureIntervalTables(float acceleration,
+                                          float quickStopAcceleration)
 {
-    for (uint16_t i = 0; i < STEPPER_INTERVAL_TABLE_SIZE; i++)
+    if (acceleration <= 0.0f || quickStopAcceleration <= 0.0f)
     {
-        _intervalTable[i] = _c0 * INTERVAL_FACTORS.value[i];
+        return;
     }
+
+    IntervalTableSet &set = intervalTables();
+    critical_section_enter_blocking(&set.lock);
+
+    StepperIntervalTable &normal =
+        set.tables[static_cast<uint8_t>(StepperAccelerationProfile::Normal)];
+    StepperIntervalTable &quick =
+        set.tables[static_cast<uint8_t>(StepperAccelerationProfile::QuickStop)];
+
+    if (normal.acceleration != acceleration ||
+        quick.acceleration != quickStopAcceleration)
+    {
+        buildIntervalTable(normal, acceleration);
+        buildIntervalTable(quick, quickStopAcceleration);
+    }
+
+    critical_section_exit(&set.lock);
+}
+
+void StepperBase::setAccelerationProfile(StepperAccelerationProfile profile)
+{
+    const uint8_t index = static_cast<uint8_t>(profile);
+    if (index >= INTERVAL_TABLE_COUNT)
+    {
+        return;
+    }
+
+    StepperIntervalTable *newTable = &intervalTables().tables[index];
+    Guard guard(*this);
+
+    if (newTable->acceleration <= 0.0f)
+    {
+        return; // Tables have not been configured yet.
+    }
+
+    if (_intervalTable == newTable &&
+        _acceleration == newTable->acceleration)
+    {
+        return;
+    }
+
+    // Recompute _n per Equation 17 from the previous acceleration.
+    if (_acceleration > 0.0f)
+    {
+        _n = _n * (_acceleration / newTable->acceleration);
+    }
+
+    _c0 = newTable->c0;
+    _acceleration = newTable->acceleration;
+    _intervalTable = newTable;
+    computeNewSpeed();
+}
+
+const float *StepperBase::intervalTable() const
+{
+    return _intervalTable != nullptr ? _intervalTable->interval : nullptr;
 }
 
 // Run the motor to implement speed and acceleration in order to proceed to the target position
@@ -426,26 +518,6 @@ float StepperBase::maxSpeed()
 {
     Guard guard(*this);
     return _maxSpeed;
-}
-
-void StepperBase::setAcceleration(float acceleration)
-{
-    if (acceleration == 0.0)
-        return;
-    if (acceleration < 0.0)
-        acceleration = -acceleration;
-
-    Guard guard(*this);
-    if (_acceleration != acceleration)
-    {
-        // Recompute _n per Equation 17
-        _n = _n * (_acceleration / acceleration);
-        // New c0 per Equation 7, with correction per Equation 15
-        _c0 = 0.676 * sqrt(2.0 / acceleration) * 1000000.0; // Equation 15
-        _acceleration = acceleration;
-        buildIntervalTable();
-        computeNewSpeed();
-    }
 }
 
 void StepperBase::setSpeed(float speed)

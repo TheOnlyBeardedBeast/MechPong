@@ -81,7 +81,8 @@ void setAxis(StepperBase &stepper, long current, long target,
              float speed, float maxSpeed, float acceleration)
 {
     stepper.setCurrentPosition(current);
-    stepper.setAcceleration(acceleration);
+    StepperBase::configureIntervalTables(acceleration, acceleration * 4.0f);
+    stepper.setAccelerationProfile(StepperAccelerationProfile::Normal);
     stepper.setMaxSpeed(maxSpeed);
     stepper.moveTo(target);
     stepper.setSpeed(speed);
@@ -165,7 +166,7 @@ void testPredictPaddleY()
     paddle.initializeStepper(4, 5, &config);
 
     setAxis(*paddle._stepper, 0, 100, 0.0f, 1000.0f,
-            (float)config.paddleAcceleration);
+            (float)config.acceleration);
 
     EXPECT_NEAR(MotionPredict::predictPaddleY(&paddle, 0.0f, config), 0.0f, 0.01f);
     EXPECT_NEAR(MotionPredict::predictPaddleY(&paddle, 0.2f, config), 100.0f, 0.2f);
@@ -179,7 +180,7 @@ void testPredictBallYWallBounce()
     ball.init(18, 19, 21, 20, &config);
 
     setAxis(*ball._yStepper, 2100, config.gameplayAreaY, 500.0f, 500.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
 
     EXPECT_NEAR(MotionPredict::predictBallY(&ball, 0.1f, config), 2150.0f, 2.0f);
 
@@ -201,9 +202,9 @@ void testPredictBallYAtContact()
 
     // Ball moving left toward the contact line.
     setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     setAxis(*ball._yStepper, 500, 500, 0.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
 
     float predictedY = -1.0f;
     EXPECT(MotionPredict::predictBallYAtContact(&ball, contactX,
@@ -212,27 +213,27 @@ void testPredictBallYAtContact()
 
     // Stationary ball has no approach direction.
     setAxis(*ball._xStepper, 1000, 1000, 0.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     EXPECT(!MotionPredict::predictBallYAtContact(&ball, contactX,
                                                  &predictedY, config));
 
     // Moving away from the contact line is rejected.
     setAxis(*ball._xStepper, 500, 0, 1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     EXPECT(!MotionPredict::predictBallYAtContact(&ball, contactX,
                                                  &predictedY, config));
 
     // Target ending before the contact line is rejected.
     setAxis(*ball._xStepper, 1000, 500, -1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     EXPECT(!MotionPredict::predictBallYAtContact(&ball, contactX,
                                                  &predictedY, config));
 
     // Long approach with a wall bounce in Y.
     setAxis(*ball._xStepper, 2100, 0, -1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     setAxis(*ball._yStepper, 1800, config.gameplayAreaY, 500.0f, 500.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
 
     predictedY = -1.0f;
     EXPECT(MotionPredict::predictBallYAtContact(&ball, contactX,
@@ -255,15 +256,15 @@ void testCollisionMath()
     const long areaY = config.gameplayAreaY;
 
     setAxis(*rig.p0._stepper, paddleCenter, paddleCenter, 0.0f,
-            (float)config.paddleMaxSpeed(), (float)config.paddleAcceleration);
+            (float)config.paddleMaxSpeed(), (float)config.acceleration);
 
-    // X speed gives tHit = |vx| / ballAcceleration = 0.025 s.
+    // X speed gives tHit = |vx| / acceleration = 0.025 s.
     auto aimBall = [&](long ballY, float xSpeed)
     {
         setAxis(*ball._xStepper, 1000, 0, xSpeed, 100000.0f,
-                (float)config.ballAcceleration);
+                (float)config.acceleration);
         setAxis(*ball._yStepper, ballY, ballY, 0.0f, 1000.0f,
-                (float)config.ballAcceleration);
+                (float)config.acceleration);
     };
 
     aimBall(areaY / 2, -1000.0f);
@@ -291,13 +292,13 @@ void testCollisionMath()
     // paddle stationary at center, the same ball hits at 90. Moving the paddle
     // up makes the ball relatively lower and moves the angle below 90.
     setAxis(*rig.p0._stepper, paddleCenter, paddleCenter + 1000, 1000.0f,
-            (float)config.paddleMaxSpeed(), (float)config.paddleAcceleration);
+            (float)config.paddleMaxSpeed(), (float)config.acceleration);
     aimBall(areaY / 2, -1000.0f);
     byte movingUp = rig.p0.tryShoot(&ball);
     EXPECT(movingUp > 0 && movingUp < 90);
 
     setAxis(*rig.p0._stepper, paddleCenter, paddleCenter - 1000, -1000.0f,
-            (float)config.paddleMaxSpeed(), (float)config.paddleAcceleration);
+            (float)config.paddleMaxSpeed(), (float)config.acceleration);
     aimBall(areaY / 2, -1000.0f);
     byte movingDown = rig.p0.tryShoot(&ball);
     EXPECT(movingDown > 90 && movingDown <= MAX_ANGLE);
@@ -351,9 +352,9 @@ void testAiTracker()
 
     // Ball approaches the left contact line at X = ballShootOffset.
     setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
 
     host_set_millis(0);
     ctx.ai.reset();
@@ -365,7 +366,7 @@ void testAiTracker()
 
     // When the ball moves away, the AI recenters.
     setAxis(*ball._xStepper, 1000, config.gameplayAreaX, 1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     host_set_millis(100);
     ctx.ai.reset();
     ctx.ai.update(ctx, GameState::MATCH_RUN);
@@ -393,9 +394,9 @@ void testAiTracker()
     rig.p1.futureTarget = 888;
 
     setAxis(*ball._xStepper, 1500, config.gameplayAreaX, 1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     setAxis(*ball._yStepper, 800, 800, 0.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
 
     host_set_millis(0);
     ctx.ai.reset();
@@ -423,9 +424,9 @@ void testAiUpdateThrottle()
     Paddle::attached = true;
 
     setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
     setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
-            (float)config.ballAcceleration);
+            (float)config.acceleration);
 
     const uint32_t skill = (uint32_t)testAiSkill(config);
     const uint32_t interval = 5u + ((100u - skill) * 40u) / 100u;
@@ -541,7 +542,8 @@ void testStepIntervalTable()
     StepperBase::enablePioIrq();
     stepper.setCurrentPosition(0);
     stepper.setMaxSpeed(3434);
-    stepper.setAcceleration(40000);
+    StepperBase::configureIntervalTables(40000.0f, 160000.0f);
+    stepper.setAccelerationProfile(StepperAccelerationProfile::Normal);
 
     // The first eight acceleration intervals must follow the precomputed
     // profile (same recurrence as before the lookup table).
@@ -586,8 +588,8 @@ void testStepIntervalTable()
     EXPECT(host_pio_command_count > 190);
     EXPECT(lastPioStepInterval() == (uint32_t)(1000000.0f / 3434.0f));
 
-    // Changing acceleration rebuilds the table with the new profile.
-    stepper.setAcceleration(160000);
+    // Selecting the quick-stop profile swaps to the other shared table.
+    stepper.setAccelerationProfile(StepperAccelerationProfile::QuickStop);
     stepper.setCurrentPosition(0);
     host_pio_command_count = 0;
     stepper.moveTo(4);
@@ -595,6 +597,74 @@ void testStepIntervalTable()
         (float)(0.676 * sqrt(2.0 / 160000.0) * 1000000.0);
     EXPECT(lastPioStepInterval() == (uint32_t)fasterC0);
     EXPECT(lastPioStepInterval() < (uint32_t)initialC0);
+}
+
+void testSharedIntervalTables()
+{
+    host_reset_time();
+
+    StepperBase::configureIntervalTables(40000.0f, 160000.0f);
+
+    PongStepper stepperA(18, 19);
+    PongStepper stepperB(21, 20);
+    PongStepper stepperC(10, 11);
+
+    stepperA.setAccelerationProfile(StepperAccelerationProfile::Normal);
+    stepperB.setAccelerationProfile(StepperAccelerationProfile::Normal);
+    EXPECT(stepperA.intervalTable() != nullptr);
+    EXPECT(stepperA.intervalTable() == stepperB.intervalTable());
+
+    const float c0 = (float)(0.676 * sqrt(2.0 / 40000.0) * 1000000.0);
+    EXPECT_NEAR(stepperA.intervalTable()[0], c0, 0.0001);
+    EXPECT_NEAR(stepperA.intervalTable()[1], c0 - (2.0f * c0) / 5.0f, 0.0001);
+
+    stepperC.setAccelerationProfile(StepperAccelerationProfile::QuickStop);
+    const float *fastTable = stepperC.intervalTable();
+    EXPECT(fastTable != nullptr);
+    EXPECT(fastTable != stepperA.intervalTable());
+    const float fastC0 = (float)(0.676 * sqrt(2.0 / 160000.0) * 1000000.0);
+    EXPECT_NEAR(fastTable[0], fastC0, 0.0001);
+
+    stepperC.setAccelerationProfile(StepperAccelerationProfile::Normal);
+    EXPECT(stepperC.intervalTable() == stepperA.intervalTable());
+
+    // Paddle quick-stop switches both paddles to the prebuilt quick-stop table
+    // and resetAcceleration switches them back without rebuilding.
+    PongConfig config;
+    PaddleFixture rig(&config);
+    const float *normalTable = rig.p0._stepper->intervalTable();
+    EXPECT(normalTable == stepperA.intervalTable());
+    EXPECT(rig.p1._stepper->intervalTable() == normalTable);
+
+    Paddle::quickStop();
+    const float *quickTable = rig.p0._stepper->intervalTable();
+    EXPECT(quickTable == fastTable);
+    EXPECT(rig.p1._stepper->intervalTable() == quickTable);
+
+    Paddle::resetAcceleration();
+    EXPECT(rig.p0._stepper->intervalTable() == normalTable);
+    EXPECT(rig.p1._stepper->intervalTable() == normalTable);
+
+    // Runtime configuration replaces both tables in place; the pointers stay
+    // the same and only their pulse widths change.
+    StepperBase::configureIntervalTables(60000.0f, 240000.0f);
+    EXPECT(rig.p0._stepper->intervalTable() == normalTable);
+    EXPECT(stepperC.intervalTable() == normalTable);
+    const float replacedNormalC0 =
+        (float)(0.676 * sqrt(2.0 / 60000.0) * 1000000.0);
+    const float replacedQuickC0 =
+        (float)(0.676 * sqrt(2.0 / 240000.0) * 1000000.0);
+    EXPECT_NEAR(normalTable[0], replacedNormalC0, 0.0001);
+    EXPECT_NEAR(quickTable[0], replacedQuickC0, 0.0001);
+
+    // Re-selecting the profile refreshes the stepper's cached acceleration.
+    PongConfig replacedConfig;
+    PaddleFixture replacedRig(&replacedConfig);
+    EXPECT(replacedRig.p0._stepper->intervalTable() == normalTable);
+    EXPECT_NEAR(replacedRig.p0._stepper->intervalTable()[0],
+                (float)(0.676 * sqrt(2.0 / 40000.0) * 1000000.0), 0.0001);
+
+    StepperBase::configureIntervalTables(40000.0f, 160000.0f);
 }
 
 void expectSerial1Equals(const uint8_t *expected, size_t length)
@@ -1198,9 +1268,9 @@ void testRuntimeConfiguration()
     config.paddleWidth = 100;
     config.paddleLimit = 600;
     config.topSpeedIndex = 2;
-    config.ballAcceleration = 10000;
+    config.acceleration = 10000;
     config.paddleMaxSpeedBase = 500;
-    config.paddleAcceleration = 5000;
+    config.quickStopAcceleration = 40000;
     EXPECT(config.isValid());
     EXPECT(config.ballOffset() == 30);
     EXPECT(config.ballShootOffset() == 30);
@@ -1278,6 +1348,7 @@ int main()
     testMultiPassHoming();
     testRuntimeConfiguration();
     testStepIntervalTable();
+    testSharedIntervalTables();
     testScoreBoard();
     testTelemetry();
     testPongPlayerButtons();

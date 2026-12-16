@@ -156,7 +156,8 @@ Runtime-tunable values live in `struct PongConfig`
 
 - playfield geometry and paddle dimensions,
 - top speed selection (derived speed levels and scaled paddle maximum speed),
-  accelerations,
+  motion acceleration (`acceleration`) and paddle quick-stop acceleration
+  (`quickStopAcceleration`),
 - button gesture durations, AI skill and AI serve delay,
 - winning-score hold time (`winnerHoldMs`, default 3000 ms),
 - points needed to win (`winScore`, default 5, valid 1–99),
@@ -251,9 +252,10 @@ are:
 
 ### Stepping and motion
 
-`StepperBase` implements the classic AccelStepper-style API (acceleration, max
-speed, target position) and PIO step generation. `PongStepper` and
-`PaddleStepper` derive from it and add the ball/paddle-specific behaviour. The
+`StepperBase` implements the classic AccelStepper-style motion API (max speed,
+target position, acceleration profiles) and PIO step generation. `PongStepper`
+and `PaddleStepper` derive from it and add the ball/paddle-specific behaviour.
+The
 pulse program in `lib/Utils/Pulse.pio` (encoded at runtime by `Pulse.cpp`) is
 loaded once into `pio0`; four state machines (SM0–SM3) drive the two ball axes
 and the two paddle axes. Each command word carries the step direction and the
@@ -263,11 +265,17 @@ command. The PIO runs at 1 MHz, so its timing unit is 1 µs.
 
 The PIO IRQ handler runs on core 1. One IRQ per executed step advances the
 position, recomputes the acceleration profile and pushes the next command, so
-the CPU never polls a stepper for timing. If a target changes mid-move, the
-next IRQ recalculates against the new target; the step already in flight still
-executes, but it is counted, so the tracked position stays exact. Calibration
-jogs (`runSpeed()`) remain CPU-timed and push immediate commands. The Y state
-machine feeds both NEMA 23 gantry motors, keeping them in lockstep.
+the CPU never polls a stepper for timing. There are exactly two shared
+512-entry acceleration step-interval tables: normal motion and paddle
+quick-stop. They are built from `PongConfig::acceleration` and
+`PongConfig::quickStopAcceleration`, shared by every stepper, and rebuilt in
+place when the configuration is applied. Switching profile (for example
+`Paddle::quickStop()`) only swaps the stepper's table pointer. If a target
+changes mid-move, the next IRQ recalculates against the new target; the step
+already in flight still executes, but it is counted, so the tracked position
+stays exact. Calibration jogs (`runSpeed()`) remain CPU-timed and push
+immediate commands. The Y state machine feeds both NEMA 23 gantry motors,
+keeping them in lockstep.
 
 Each axis has soft travel limits (`setPositionLimits`): ball X is clamped to
 0..`gameplayAreaX`, ball Y to 0..`gameplayAreaY`, and each paddle to

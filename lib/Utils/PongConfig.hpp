@@ -47,8 +47,11 @@ struct PongConfig
     bool speedScaling = true;
     uint8_t topSpeedIndex = DEFAULT_TOP_SPEED_INDEX;
     uint8_t speedCounterMax = 12;
-    uint32_t ballAcceleration = 20000 * MICRO_STEP;
-    uint32_t paddleAcceleration = 20000 * MICRO_STEP;
+    // Motion acceleration (microsteps/s^2) shared by the ball and paddles.
+    uint32_t acceleration = 20000 * MICRO_STEP;
+    // Paddle emergency-stop acceleration used by Paddle::quickStop().
+    // Default is 4x the normal acceleration.
+    uint32_t quickStopAcceleration = 80000 * MICRO_STEP;
     // Paddle maximum speed at the default top speed (index 3). The effective
     // paddleMaxSpeed() scales proportionally with the selected topSpeedIndex
     // so the paddle remains fast enough as the ball top speed increases.

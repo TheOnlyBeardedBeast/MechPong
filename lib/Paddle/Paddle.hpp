@@ -39,7 +39,6 @@ public:
     bool needsToMove();
 
     void setMaxSpeed(float speed);
-    void setAcceleration(float acceleration);
     long stepsToQuickStop();
 
     static Paddle *instances[2];
