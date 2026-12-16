@@ -27,11 +27,11 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio
 
+      - name: Build Pico 2 firmware (default)
+        run: pio run -e pico2
+
       - name: Build Pico firmware
         run: pio run -e pico
 
-      - name: Build Pico 2 firmware
-        run: pio run -e pico2
-
-      - name: Build Wokwi firmware
+      - name: Build Wokwi firmware (RP2040)
         run: pio run -d wokwi/mechpong -e pico

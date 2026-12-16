@@ -144,8 +144,9 @@ frames.
 
 ## Notes
 
-- The real firmware builds for `pico` and `pico2`; this Wokwi project only
-  builds the `pico` environment, which matches Wokwi's RP2040 simulation.
+- The production firmware defaults to Pico 2 (`pico2`, RP2350) and also builds
+  for the original Pico (`pico`, RP2040). This Wokwi project only builds the
+  `pico` environment, which matches Wokwi's RP2040 simulation.
 - The WAV Trigger is still constructed and writes to `Serial1`, but no sound
   module is simulated. The scoreboard chip shares that UART and ignores the
   binary WAV Trigger traffic.
@@ -154,7 +155,7 @@ frames.
 - The simulation game loop polls every 5 ms; production `loop()`/`loop1()` poll
   every 1 ms. Stepping is still driven by the PIO IRQs. Wokwi's CPU indicator is
   dominated by the RP2040 emulator itself — a high reading does not mean the
-  real Pico firmware is overloaded.
+  real hardware firmware is overloaded.
 - AI mode can be tuned with `PongConfig::aiSkill` in
   `lib/Utils/PongConfig.hpp`; higher values make the AI more responsive and
   accurate.

@@ -71,7 +71,7 @@ static void buildProgram()
 }
 
 // ---------------------------------------------------------------------------
-// Minimal AccelStepper-style motion profile.
+// Minimal stepper motion profile.
 //
 // The PIO owns the step timing. The CPU only runs onIrq() after each step,
 // updates the profile, and pushes the next interval + direction.

@@ -15,7 +15,7 @@ enum class StepperAccelerationProfile : uint8_t
     QuickStop = 1,
 };
 
-/// @brief Shared AccelStepper-style motion control with PIO step generation.
+/// @brief Shared stepper motion control with PIO step generation.
 ///
 /// moveTo() only changes the target. When the axis is idle it also primes the
 /// PIO with the first (direction, delay) command. From then on the PIO owns the

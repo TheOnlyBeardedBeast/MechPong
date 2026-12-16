@@ -26,6 +26,9 @@ typedef unsigned int uint;
 #define OUTPUT 1
 #define INPUT_PULLUP 2
 #define LED_BUILTIN 25
+#define CHANGE 1
+#define FALLING 2
+#define RISING 3
 
 #define constrain(amt, low, high) ((amt) < (low) ? (low) : ((amt) > (high) ? (high) : (amt)))
 

@@ -3,8 +3,9 @@
 MechPong is an electromechanical recreation of the classic game *Pong*. Instead of drawing
 the ball on a screen, a gantry carrying the ball is moved across a physical
 playfield by three stepper motors, while each player drives a motorized paddle
-with a rotary encoder. A Raspberry Pi Pico (RP2040) on a custom PCB runs the game
-loop, motion control, collision prediction, scoring, and sound.
+with a rotary encoder. A Raspberry Pi Pico 2 (RP2350) on a custom PCB runs the
+game loop, motion control, collision prediction, scoring, and sound; the
+firmware also builds for the original Pico (RP2040).
 
 ## Features
 
@@ -12,8 +13,8 @@ loop, motion control, collision prediction, scoring, and sound.
   NEMA 23 motors move the Y gantry in lockstep.
 - **Physical paddles** — two encoder-driven, NEMA 23-powered paddles with homing
   limit switches.
-- **PIO-generated step pulses** — RP2040 PIO state machines toggle the step pins,
-  keeping step timing precise while the CPU computes trajectories.
+- **PIO-generated step pulses** — RP2350/RP2040 PIO state machines toggle the
+  step pins, keeping step timing precise while the CPU computes trajectories.
 - **Dual-core firmware** — core 0 runs the game state machine, core 1 services
   the steppers and PIO step interrupts, with synchronized shared motion state.
 - **Homing safety** — three-pass endstop calibration (fast, medium, then fine)
@@ -110,16 +111,16 @@ step/direction signals and move in lockstep.
 
 | Rail | Load |
 | --- | --- |
-| 5 V | Raspberry Pi Pico and WAV Trigger |
+| 5 V | Raspberry Pi Pico 2 and WAV Trigger |
 | 24 V | DM542T stepper drivers / motors |
 
-The Pico is mounted on the custom MechPong PCB; fabrication files are in `PCB/`.
+The Pico 2 is mounted on the custom MechPong PCB; fabrication files are in `PCB/`.
 
 ### Pin assignments
 
-The machine uses a Raspberry Pi Pico (RP2040); the firmware also has a Pico 2
-(RP2350) environment. Pin assignments are defined in `Pong::Pong()` in
-`lib/Pong/Pong.cpp`:
+The machine uses a Raspberry Pi Pico 2 (RP2350); the firmware also has a Pico
+(RP2040) environment. The boards share the same pinout, and pin assignments are
+defined in `Pong::Pong()` in `lib/Pong/Pong.cpp`:
 
 | Function | GPIO |
 | --- | --- |
@@ -252,10 +253,9 @@ are:
 
 ### Stepping and motion
 
-`StepperBase` implements the classic AccelStepper-style motion API (max speed,
-target position, acceleration profiles) and PIO step generation. `PongStepper`
-and `PaddleStepper` derive from it and add the ball/paddle-specific behaviour.
-The
+`StepperBase` implements the stepper motion API (max speed, target position,
+acceleration profiles) and PIO step generation. `PongStepper` and
+`PaddleStepper` derive from it and add the ball/paddle-specific behaviour. The
 pulse program in `lib/Utils/Pulse.pio` (encoded at runtime by `Pulse.cpp`) is
 loaded once into `pio0`; four state machines (SM0–SM3) drive the two ball axes
 and the two paddle axes. Each command word carries the step direction and the
@@ -441,7 +441,7 @@ TX/RX pair as the WAV Trigger.
 | `PCB/PongBoard.zip.zip` | PCB fabrication archive (Gerbers, drills, fabrication data) |
 | `wokwi/pio-stepper-timer` | Standalone Wokwi PIO stepper-timer test project |
 | `wokwi/mechpong` | Wokwi game simulation with a custom STEP/DIR playfield display |
-| `platformio.ini` | PlatformIO environments (Pico and Pico 2) |
+| `platformio.ini` | PlatformIO environments (Pico 2 default and Pico) |
 
 ## Building and flashing
 
@@ -455,18 +455,23 @@ MechPong uses PlatformIO and the Arduino framework with the
 3. Build and upload:
 
 ```sh
+# Raspberry Pi Pico 2 (RP2350) is the default environment
+pio run
+pio run -t upload
+
+# Or select the target explicitly
+pio run -e pico2
+pio run -e pico2 -t upload
+
 # Raspberry Pi Pico (RP2040)
 pio run -e pico
 pio run -e pico -t upload
-
-# Raspberry Pi Pico 2 (RP2350)
-pio run -e pico2
-pio run -e pico2 -t upload
 ```
 
-The firmware relies on RP2040 PIO and the Arduino-Pico dual-core API, so `pico`
-and `pico2` are the supported targets. Unused legacy timer/queue dependencies
-and the old Due/Giga environments were removed from `platformio.ini`.
+`platformio.ini` sets `default_envs = pico2`, so a plain `pio run` builds the
+Pico 2 firmware. The firmware relies on RP2350/RP2040 PIO and the Arduino-Pico
+dual-core API; `pico` remains available for RP2040 boards and the Wokwi
+simulation.
 
 ### Host tests
 
@@ -480,14 +485,15 @@ bash test/host/run_tests.sh
 
 On Windows with MSVC, compile the same sources listed in `run_tests.sh` with
 `cl /std:c++17` and the `test/host/mocks` include directory. CI runs these tests
-alongside `pico`, `pico2`, and Wokwi firmware builds on every push and pull
-request.
+alongside `pico2` (default), `pico`, and Wokwi firmware builds on every push and
+pull request.
 
 ## Simulation
 
 Two Wokwi projects live under `wokwi/`:
 
-- `wokwi/mechpong` runs the real game code on a simulated Pico, draws the ball
+- `wokwi/mechpong` runs the real game code on a simulated RP2040 Pico, draws the
+  ball
   and paddles on a custom STEP/DIR playfield-display chip, emulates the four
   active-low home limit switches so multi-pass calibration can be simulated,
   and renders the four mechanical 7-segment score digits on a custom scoreboard

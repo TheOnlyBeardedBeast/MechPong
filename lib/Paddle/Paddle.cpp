@@ -424,7 +424,6 @@ void Paddle::attachPaddles()
         Paddle::attached = true;
     }
 
-#ifdef ARDUINO_ARCH_RP2040
     attachInterrupt(
         digitalPinToInterrupt(
             Paddle::instances[0]->_pinA),
@@ -441,25 +440,6 @@ void Paddle::attachPaddles()
         digitalPinToInterrupt(
             Paddle::instances[1]->_pinB),
         Paddle::isrReadEncoder11, RISING);
-#endif
-#ifdef ARDUINO_SAM_DUE
-    attachInterrupt(
-        digitalPinToInterrupt(
-            Paddle::instances[0]->_pinA),
-        Paddle::isrReadEncoder0, RISING);
-    attachInterrupt(
-        digitalPinToInterrupt(
-            Paddle::instances[0]->_pinB),
-        Paddle::isrReadEncoder01, RISING);
-    attachInterrupt(
-        digitalPinToInterrupt(
-            Paddle::instances[1]->_pinA),
-        Paddle::isrReadEncoder10, RISING);
-    attachInterrupt(
-        digitalPinToInterrupt(
-            Paddle::instances[1]->_pinB),
-        Paddle::isrReadEncoder11, RISING);
-#endif
 }
 
 void Paddle::detachPaddles()
