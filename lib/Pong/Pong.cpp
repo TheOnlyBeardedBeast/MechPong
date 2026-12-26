@@ -53,9 +53,11 @@ Pong::Pong(const PongConfig &config) : _config(config)
     this->ball = new Ball();
     this->ball->init(18, 19, 21, 20, &this->_config);
     this->ball->_xStepper->setCurrentPosition(-(long)cfg.ballWidthHalf());
-#if defined(PICO_RP2350B) || (defined(PICO_RP2350A) && !PICO_RP2350A)
+#if defined(ARDUINO_WAVESHARE_RP2350B_PLUS_W)
     // RP2350B boards such as the Waveshare RP2350B-Plus-W expose GPIO40/41/42
-    // on the Pico header positions used for GPIO26/27/28.
+    // on the Pico header positions used for GPIO26/27/28. Use the board macro
+    // rather than PICO_RP2350A: the Arduino-Pico 4.x prebuilt config header
+    // forces PICO_RP2350A=0 even when building for a standard Pico 2.
     this->ball->limitSwitchX = new Switch(40);
 #else
     // GPIO 27 and 28 cant be used as input
