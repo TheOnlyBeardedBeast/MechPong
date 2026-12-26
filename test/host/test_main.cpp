@@ -1420,6 +1420,7 @@ struct SimHomeSwitch
     long releasePosition;
     bool pressed;
     int pressCount;
+    bool atMax = false;
 };
 
 SimHomeSwitch *g_simHomeSwitches = nullptr;
@@ -1436,7 +1437,19 @@ int simulatedHomeRead(int pin)
         }
 
         const long position = sim.stepper->currentPosition();
-        if (!sim.pressed && position <= sim.triggerPosition)
+        if (sim.atMax)
+        {
+            if (!sim.pressed && position >= sim.triggerPosition)
+            {
+                sim.pressed = true;
+                sim.pressCount++;
+            }
+            else if (sim.pressed && position <= sim.releasePosition)
+            {
+                sim.pressed = false;
+            }
+        }
+        else if (!sim.pressed && position <= sim.triggerPosition)
         {
             sim.pressed = true;
             sim.pressCount++;
@@ -1523,6 +1536,119 @@ void testMultiPassHoming()
            (uint32_t)config.calibrationTimeoutMs * 1000u);
 }
 
+bool g_stuckLow = false;
+
+int simulatedStuckLowRead(int)
+{
+    return g_stuckLow ? LOW : HIGH;
+}
+
+void testMaxSideHoming()
+{
+    host_reset_time();
+    PongConfig config;
+
+    PongStepper stepper(18, 19);
+    stepper.setMaxSpeed(config.topSpeed());
+    stepper.initStepPio(pio0, 0, 0);
+    stepper.setCurrentPosition(500);
+
+    Switch limit(26);
+    SimHomeSwitch sim = {&stepper, 26, 1000, 990, false, 0, true};
+    g_simHomeSwitches = &sim;
+    g_simHomeSwitchCount = 1;
+    host_digital_read_hook = simulatedHomeRead;
+
+    Homing::Axis axis = {&stepper, &limit, 1};
+    const bool ok = Homing::homeAxes(&axis, 1, config);
+
+    host_digital_read_hook = nullptr;
+    g_simHomeSwitches = nullptr;
+    g_simHomeSwitchCount = 0;
+
+    EXPECT(ok);
+    EXPECT(sim.pressCount == 3);
+    EXPECT(sim.pressed);
+    EXPECT(stepper.currentPosition() >= sim.triggerPosition);
+    EXPECT(stepper.currentPosition() <= sim.triggerPosition + 2);
+    EXPECT(host_time_us <
+           (uint32_t)config.calibrationTimeoutMs * 1000u);
+
+    // Invalid homing directions are rejected.
+    Homing::Axis badAxis = {&stepper, &limit, 0};
+    host_reset_time();
+    EXPECT(!Homing::homeAxes(&badAxis, 1, config));
+}
+
+void testStuckLimitSwitchFailsQuickly()
+{
+    host_reset_time();
+    PongConfig config;
+
+    PongStepper stepper(18, 19);
+    stepper.setMaxSpeed(config.topSpeed());
+    stepper.initStepPio(pio0, 0, 0);
+    stepper.setCurrentPosition(500);
+
+    Switch limit(26);
+    g_stuckLow = true;
+    host_digital_read_hook = simulatedStuckLowRead;
+
+    Homing::Axis axis = {&stepper, &limit, 1};
+    const bool ok = Homing::homeAxes(&axis, 1, config);
+
+    host_digital_read_hook = nullptr;
+    g_stuckLow = false;
+
+    // A switch stuck asserted must fail after the bounded release travel,
+    // not drive the axis toward the opposite end for the full timeout.
+    EXPECT(!ok);
+    EXPECT(host_time_us <
+           (uint32_t)config.calibrationTimeoutMs * 1000u / 4u);
+}
+
+void testStepperDirectionInversion()
+{
+    host_reset_time();
+    PongConfig config;
+
+    PongStepper normal(18, 19);
+    PongStepper inverted(18, 19);
+    normal.initStepPio(pio0, 0, 0);
+    inverted.initStepPio(pio0, 1, 0);
+    normal.setMaxSpeed(config.topSpeed());
+    inverted.setMaxSpeed(config.topSpeed());
+    inverted.setPinsInverted(true, false, false);
+
+    normal.setCurrentPosition(0);
+    inverted.setCurrentPosition(0);
+    normal.moveTo(100);
+    EXPECT((host_pio_last_command & 1u) == 1u);
+    inverted.moveTo(100);
+    EXPECT((host_pio_last_command & 1u) == 0u);
+
+    normal.setCurrentPosition(100);
+    inverted.setCurrentPosition(100);
+    normal.moveTo(0);
+    EXPECT((host_pio_last_command & 1u) == 0u);
+    inverted.moveTo(0);
+    EXPECT((host_pio_last_command & 1u) == 1u);
+
+    normal.setCurrentPosition(0);
+    inverted.setCurrentPosition(0);
+    normal.setSpeed(100.0f);
+    inverted.setSpeed(100.0f);
+    host_advance_us(100000u);
+    EXPECT(normal.runSpeed());
+    EXPECT((host_pio_last_command & 1u) == 1u);
+    host_advance_us(100000u);
+    EXPECT(inverted.runSpeed());
+    EXPECT((host_pio_last_command & 1u) == 0u);
+
+    normal.setSpeed(0);
+    inverted.setSpeed(0);
+}
+
 void testRuntimeConfiguration()
 {
     host_reset_time();
@@ -1539,6 +1665,7 @@ void testRuntimeConfiguration()
            (uint16_t)(1400 * MICRO_STEP));
     EXPECT(config.gameplayAreaX == PONG_GAMEPLAY_AREA_X);
     EXPECT(config.ballWidthHalf() == PONG_BALL_WIDTH_HALF);
+    EXPECT(config.ballXHomePos() == -(long)PONG_BALL_WIDTH_HALF);
     EXPECT(config.paddleCenter() == PONG_PADDLE_CENTER);
 
     // Every reference speed can be selected as the top speed.
@@ -1757,6 +1884,9 @@ int main()
     testCalibrationTimeout();
     testStepperEnable();
     testMultiPassHoming();
+    testMaxSideHoming();
+    testStuckLimitSwitchFailsQuickly();
+    testStepperDirectionInversion();
     testRuntimeConfiguration();
     testLightMapping();
     testStepIntervalTable();

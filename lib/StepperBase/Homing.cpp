@@ -22,13 +22,13 @@ void stopAll(Homing::Axis *axes, uint8_t count)
     }
 }
 
-/// Move every active axis in the homing direction until its switch triggers.
+/// Move every active axis in its homing direction until its switch triggers.
 bool seekAll(Homing::Axis *axes, uint8_t count, float speed,
              uint32_t startedAt, uint32_t timeoutMs)
 {
     for (uint8_t i = 0; i < count; i++)
     {
-        axes[i].stepper->setSpeed(-speed);
+        axes[i].stepper->setSpeed((float)axes[i].direction * speed);
     }
 
     bool done[MAX_HOMING_AXES] = {};
@@ -73,11 +73,20 @@ bool backOffAll(Homing::Axis *axes, uint8_t count, float speed,
 {
     for (uint8_t i = 0; i < count; i++)
     {
-        axes[i].stepper->setSpeed(speed);
+        axes[i].stepper->setSpeed((float)-axes[i].direction * speed);
     }
 
     bool released[MAX_HOMING_AXES] = {};
+    long releaseStart[MAX_HOMING_AXES] = {};
     uint8_t remaining = count;
+    for (uint8_t i = 0; i < count; i++)
+    {
+        releaseStart[i] = axes[i].stepper->currentPosition();
+    }
+    // A working switch releases within a few steps of moving away. Cap the
+    // release travel so a stuck or mis-wired switch cannot drive the axis
+    // toward the opposite end for the entire calibration timeout.
+    const long maxReleaseTravel = backoffSteps > 0 ? backoffSteps * 4 : 0;
 
     while (remaining > 0)
     {
@@ -96,6 +105,20 @@ bool backOffAll(Homing::Axis *axes, uint8_t count, float speed,
             else
             {
                 axes[i].stepper->runSpeed();
+                if (maxReleaseTravel > 0)
+                {
+                    long moved =
+                        axes[i].stepper->currentPosition() - releaseStart[i];
+                    if (moved < 0)
+                    {
+                        moved = -moved;
+                    }
+                    if (moved >= maxReleaseTravel)
+                    {
+                        stopAll(axes, count);
+                        return false;
+                    }
+                }
             }
         }
 
@@ -111,7 +134,8 @@ bool backOffAll(Homing::Axis *axes, uint8_t count, float speed,
     long targets[MAX_HOMING_AXES] = {};
     for (uint8_t i = 0; i < count; i++)
     {
-        targets[i] = axes[i].stepper->currentPosition() + backoffSteps;
+        targets[i] = axes[i].stepper->currentPosition() +
+                     ((long)-axes[i].direction * backoffSteps);
     }
 
     while (true)
@@ -120,7 +144,11 @@ bool backOffAll(Homing::Axis *axes, uint8_t count, float speed,
 
         for (uint8_t i = 0; i < count; i++)
         {
-            if (axes[i].stepper->currentPosition() < targets[i])
+            const long position = axes[i].stepper->currentPosition();
+            const bool needsMove = axes[i].direction < 0
+                                       ? position < targets[i]
+                                       : position > targets[i];
+            if (needsMove)
             {
                 axes[i].stepper->runSpeed();
                 anyMoving = true;
@@ -154,7 +182,8 @@ bool Homing::homeAxes(Axis *axes, uint8_t count, const PongConfig &config)
 
     for (uint8_t i = 0; i < count; i++)
     {
-        if (axes[i].stepper == nullptr || axes[i].limitSwitch == nullptr)
+        if (axes[i].stepper == nullptr || axes[i].limitSwitch == nullptr ||
+            (axes[i].direction != -1 && axes[i].direction != 1))
         {
             return false;
         }

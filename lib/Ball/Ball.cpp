@@ -111,7 +111,7 @@ bool Ball::calibrate()
 
     const PongConfig &cfg = this->configuration();
 
-    Homing::Axis yAxis = {this->_yStepper, this->limitSwitchY};
+    Homing::Axis yAxis = {this->_yStepper, this->limitSwitchY, -1};
     if (!Homing::homeAxes(&yAxis, 1, cfg))
     {
         this->_xStepper->setSpeed(0);
@@ -119,7 +119,11 @@ bool Ball::calibrate()
         return false;
     }
 
-    Homing::Axis xAxis = {this->_xStepper, this->limitSwitchX};
+    // The ball X limit switch is mounted at the far physical end of travel.
+    // With the normal (non-inverted) DIR output, negative X steps drive the
+    // carriage toward that switch, so X homes in the negative direction while
+    // gameplay coordinates stay unchanged.
+    Homing::Axis xAxis = {this->_xStepper, this->limitSwitchX, -1};
     if (!Homing::homeAxes(&xAxis, 1, cfg))
     {
         this->_xStepper->setSpeed(0);
