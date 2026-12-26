@@ -16,7 +16,7 @@ constexpr uint8_t MICRO_STEP = PONG_MICRO_STEP;
 // Shared stepper driver enable output (all DM542T ENA inputs are driven from
 // this one GPIO). Active-low by default; set STEPPER_ENABLE_ACTIVE_HIGH to
 // true if the carrier board enables the drivers with a logic high level.
-constexpr uint8_t STEPPER_ENABLE_PIN = 8;
+constexpr uint8_t STEPPER_ENABLE_PIN = 6;
 constexpr bool STEPPER_ENABLE_ACTIVE_HIGH = false;
 
 // Live telemetry stream over Serial1 (UART0, GP16 TX / GP17 RX).

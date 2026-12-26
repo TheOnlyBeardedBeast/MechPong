@@ -16,7 +16,10 @@ Pong *game = nullptr;
 
 constexpr int P1_BUTTON_PIN = 2;
 constexpr int P2_BUTTON_PIN = 13;
-constexpr int AUTO_SWITCH_PIN = 6;
+// Keep the simulator's helper switch off the production pins (GP6 is the
+// shared stepper driver enable, GP7 lighting, GP8/GP9 the players' extra
+// serve buttons). GP27 exists only in the simulation harness.
+constexpr int AUTO_SWITCH_PIN = 27;
 
 constexpr uint32_t BUTTON_PRESS_MS = 120;
 constexpr uint32_t PRESS_COOLDOWN_MS = 220;
