@@ -12,8 +12,8 @@ RP2350B-Plus-W (RP2350B).
 
 - **Two-axis ball motion** — a NEMA 17 motor drives the X carriage, while two
   NEMA 23 motors move the Y gantry in lockstep.
-- **Physical paddles** — two encoder-driven, NEMA 23-powered paddles with homing
-  limit switches.
+- **Physical paddles** — two NEMA 23-powered paddles with homing limit switches,
+  each controlled by a 2-channel rotary encoder with 1200 pulses per rotation.
 - **PIO-generated step pulses** — RP2350/RP2040 PIO state machines toggle the
   step pins, keeping step timing precise while the CPU computes trajectories.
 - **Dual-core firmware** — core 0 runs the game state machine, core 1 services
@@ -158,6 +158,20 @@ All five motors are driven by [DM542T][dm542t] digital stepper drivers
 (1.0–4.2 A, 20–50 VDC). The two NEMA 23 motors on the Y axis receive the same
 step/direction signals and move in lockstep.
 
+### Stepper driver control signals
+
+Driving the stepper controller inputs requires more current than the Pico's
+GPIOs can provide directly. On the custom MechPong PCB, transistors are used to
+control the signals to the stepper controllers: each controller signal input is
+supplied with a static 5 V rail, and the transistor switches the GND line. This
+allows the low-current Pico GPIOs to control the higher-current driver inputs.
+
+### Paddle encoders
+
+Each paddle is controlled by a 2-channel rotary encoder with 1200 pulses per
+rotation. Encoder channels A and B connect to the paddle's encoder inputs listed
+under [Pin assignments](#pin-assignments) and are read through GPIO interrupts.
+
 ### Power
 
 | Rail | Load |
@@ -203,6 +217,22 @@ GPIO 6 drives the shared enable input of all DM542T drivers: it is disabled
 while the machine is idle in standby and enabled for calibration, centering
 and matches. The default is active-low; set `STEPPER_ENABLE_ACTIVE_HIGH` in
 `lib/Utils/Configuration.hpp` if the carrier board uses the opposite polarity.
+
+### Unused GPIOs
+
+On the standard Pico 2 / Pico header, every broken-out GPIO is assigned except:
+
+- **GPIO27** — unused and reserved; do not configure it as an input, because
+  the board can freeze.
+- **GPIO28** — unused and reserved; same restriction as GPIO27.
+
+GPIO23, GPIO24 and GPIO29 are not broken out on the Pico / Pico 2 header, and
+GPIO25 drives the onboard status LED.
+
+On the Waveshare RP2350B-Plus-W, the corresponding unused header GPIOs are
+**GPIO41** and **GPIO42**; GPIO40 replaces GPIO26 for the ball X limit switch,
+GPIO23 drives LED2, and the extra pad GPIOs GPIO24–GPIO35 are unused by the
+firmware.
 
 ### Runtime configuration
 
@@ -294,8 +324,51 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
   buttons), the `ScoreBoard`, and the `WavTrigger`.
 
 Each state is a stateless singleton; match data and hardware references live in
-`PongContext`, which is passed to `enter()` and `run()`. The logical transitions
-are:
+`PongContext`, which is passed to `enter()` and `run()`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> STAND_BY
+
+    state "Standby" as STAND_BY
+    state "Calibration" as CALIBRATION
+    state "Center field" as CENTER
+    state "Match init" as MATCH_INIT
+    state "Match serve" as MATCH_SERVE
+    state "Serve progress" as SERVE_PROGRESS
+    state "Match run" as MATCH_RUN
+    state "Hit progress" as HIT_PROGRESS
+    state "Bounce progress" as BOUNCE_PROGRESS
+    state "Align ball" as ALIGN_BALL
+    state "Align ball (match end)" as ALIGN_BALL_END
+    state "Center for standby" as CENTER_STANDBY
+
+    STAND_BY --> CENTER : short press (two-player)<br/>hold >= aiHoldMs (AI match)<br/>both buttons held >= demoHoldMs (AI demo)
+    STAND_BY --> CALIBRATION : hold calibrationHoldMs..aiHoldMs<br/>or hold >= calibrationHoldMs after a fault
+    CALIBRATION --> STAND_BY : success (centered, fault cleared)<br/>or failure (fault set)
+
+    CENTER --> MATCH_INIT : paddles and ball centered
+    MATCH_INIT --> MATCH_SERVE : ball placed, paddles attached
+    MATCH_SERVE --> SERVE_PROGRESS : serve button pressed<br/>or AI serve delay elapsed
+    SERVE_PROGRESS --> MATCH_RUN : ball enters playfield
+    MATCH_RUN --> HIT_PROGRESS : paddle hit predicted
+    MATCH_RUN --> BOUNCE_PROGRESS : wall contact
+    MATCH_RUN --> ALIGN_BALL : point scored, no winner
+    MATCH_RUN --> ALIGN_BALL_END : winning point
+    HIT_PROGRESS --> SERVE_PROGRESS : X stopped at contact line
+    BOUNCE_PROGRESS --> MATCH_RUN : ball leaves wall
+    ALIGN_BALL --> MATCH_INIT : ball aligned
+    ALIGN_BALL_END --> CENTER_STANDBY : ball stopped and winnerHoldMs elapsed
+    CENTER_STANDBY --> STAND_BY : field centered
+
+    note right of CALIBRATION
+        A failed homing or centering run sets
+        calibrationFault. Standby then accepts only
+        a calibration hold until homing succeeds.
+    end note
+```
+
+The logical transitions are:
 
 | State | Responsibility | Next |
 | --- | --- | --- |
@@ -354,8 +427,10 @@ applied once X stops, so the predicted contact point matches the real one.
 
 ### Encoders
 
-Paddle encoders are read through GPIO interrupts using a rising-edge scheme with a
-16-sample moving-average pulse filter (`lib/Utils/PulseTracker.hpp`). The
+Each paddle is controlled by a 2-channel rotary encoder with 1200 pulses per
+rotation. Paddle encoder channels A and B are read through GPIO interrupts using
+a rising-edge scheme with a 16-sample moving-average pulse filter
+(`lib/Utils/PulseTracker.hpp`). The
 average is taken over the filled samples only, so a fresh or reset window is
 not biased toward zero. Edges closer than `PongConfig::encoderMinPulseWidthUs`
 (default 500 µs) are rejected as contact bounce without updating the timestamp
@@ -622,10 +697,8 @@ both the firmware and the Wokwi display chip lives in
 
 - `ScoreBoard` tracks the score in firmware and drives the Alfa-Zeta serial
   mechanical 7-segment modules on `Serial1`.
-- GPIO 27 and 28 are not used; they are reserved on the Pico board
-  (see the comment in `Pong::Pong()`). On the Waveshare RP2350B-Plus-W the
-  corresponding header pins are GPIO41 and GPIO42, and GPIO40 replaces GPIO26
-  for the ball X limit switch.
+- Unused GPIOs are listed under [Unused GPIOs](#unused-gpios); GPIO27 and
+  GPIO28 are reserved on the Pico board (see the comment in `Pong::Pong()`).
 - The WAV Trigger SD card audio files are not part of this repository.
 
 ## License
@@ -637,6 +710,8 @@ MechPong is released under the GNU General Public License v3.0. See
 
 - [WAV Trigger](https://robertsonics.com/wav-trigger/) serial control library by
   Jamie Robertson / Robertsonics, bundled in `lib/WavTrigger`.
+- [FastLED](https://github.com/FastLED/FastLED) library for driving the WS2812B
+  lighting strip.
 - [Arduino-Pico](https://github.com/earlephilhower/arduino-pico) core by Earle
   Philhower.
 - [PlatformIO](https://platformio.org/).
