@@ -3,6 +3,7 @@
 #include <Ball.hpp>
 #include <Configuration.hpp>
 #include <Homing.hpp>
+#include <LightMapping.hpp>
 #include <MotionPredict.hpp>
 #include <Paddle.hpp>
 #include <PongAi.hpp>
@@ -1655,6 +1656,88 @@ void testRuntimeConfiguration()
     EXPECT(defaults.isValid());
     EXPECT(defaults.demoHoldMs == 10000);
 }
+
+void testLightMapping()
+{
+    const PongConfig config;
+
+    // Y-minimum wall: ball X 0..gameplayAreaX maps to LED 2..43.
+    EXPECT(LightMapping::wallBounce(0, 0, config) == 2);
+    EXPECT(LightMapping::wallBounce(0, config.gameplayAreaX, config) == 43);
+    EXPECT(LightMapping::wallBounce(0, -500, config) == 2);
+    EXPECT(LightMapping::wallBounce(0, config.gameplayAreaX + 500, config) == 43);
+    EXPECT(LightMapping::wallBounce(0, config.gameplayAreaX / 2, config) == 23);
+
+    // Y-maximum wall: ball X 0..gameplayAreaX maps to LED 127..86.
+    EXPECT(LightMapping::wallBounce(1, 0, config) == 127);
+    EXPECT(LightMapping::wallBounce(1, config.gameplayAreaX, config) == 86);
+    EXPECT(LightMapping::wallBounce(1, -500, config) == 127);
+    EXPECT(LightMapping::wallBounce(1, config.gameplayAreaX + 500, config) == 86);
+    EXPECT(LightMapping::wallBounce(1, config.gameplayAreaX / 2, config) == 107);
+
+    // Player 1 paddle: position 0..paddleLimit maps to LED 48..81.
+    EXPECT(LightMapping::paddleHit(0, 0, config) == 48);
+    EXPECT(LightMapping::paddleHit(0, config.paddleLimit, config) == 81);
+    EXPECT(LightMapping::paddleHit(0, -100, config) == 48);
+    EXPECT(LightMapping::paddleHit(0, config.paddleLimit + 100, config) == 81);
+    EXPECT(LightMapping::paddleHit(0, config.paddleLimit / 2, config) == 65);
+
+    // Player 2 paddle: position 0..paddleLimit maps to LED 164..132.
+    EXPECT(LightMapping::paddleHit(1, 0, config) == 164);
+    EXPECT(LightMapping::paddleHit(1, config.paddleLimit, config) == 132);
+    EXPECT(LightMapping::paddleHit(1, -100, config) == 164);
+    EXPECT(LightMapping::paddleHit(1, config.paddleLimit + 100, config) == 132);
+    EXPECT(LightMapping::paddleHit(1, config.paddleLimit / 2, config) == 148);
+
+    // Every position stays inside its strip segment and all indices fit the
+    // physical 167-LED strip.
+    uint16_t previousWallMin = 0;
+    uint16_t previousWallMax = UINT16_MAX;
+    uint16_t previousPaddle1 = 0;
+    uint16_t previousPaddle2 = UINT16_MAX;
+    for (long x = 0; x <= config.gameplayAreaX; x += 20)
+    {
+        const uint16_t wallMin = LightMapping::wallBounce(0, x, config);
+        const uint16_t wallMax = LightMapping::wallBounce(1, x, config);
+        EXPECT(wallMin >= 2 && wallMin <= 43);
+        EXPECT(wallMax >= 86 && wallMax <= 127);
+        EXPECT(wallMin >= previousWallMin);
+        EXPECT(wallMax <= previousWallMax);
+        EXPECT(wallMin < LIGHTING_LED_COUNT);
+        EXPECT(wallMax < LIGHTING_LED_COUNT);
+        previousWallMin = wallMin;
+        previousWallMax = wallMax;
+    }
+    for (long position = 0; position <= config.paddleLimit; position += 20)
+    {
+        const uint16_t paddle1 = LightMapping::paddleHit(0, position, config);
+        const uint16_t paddle2 = LightMapping::paddleHit(1, position, config);
+        EXPECT(paddle1 >= 48 && paddle1 <= 81);
+        EXPECT(paddle2 >= 132 && paddle2 <= 164);
+        EXPECT(paddle1 >= previousPaddle1);
+        EXPECT(paddle2 <= previousPaddle2);
+        EXPECT(paddle1 < LIGHTING_LED_COUNT);
+        EXPECT(paddle2 < LIGHTING_LED_COUNT);
+        previousPaddle1 = paddle1;
+        previousPaddle2 = paddle2;
+    }
+
+    // Custom geometry scales to the configured ranges.
+    PongConfig custom;
+    custom.gameplayAreaX = 1000;
+    custom.gameplayAreaY = 800;
+    custom.paddleLimit = 600;
+    EXPECT(custom.isValid());
+    EXPECT(LightMapping::wallBounce(0, 0, custom) == 2);
+    EXPECT(LightMapping::wallBounce(0, 1000, custom) == 43);
+    EXPECT(LightMapping::wallBounce(0, 500, custom) == 23);
+    EXPECT(LightMapping::wallBounce(1, 0, custom) == 127);
+    EXPECT(LightMapping::wallBounce(1, 1000, custom) == 86);
+    EXPECT(LightMapping::paddleHit(0, 0, custom) == 48);
+    EXPECT(LightMapping::paddleHit(0, 600, custom) == 81);
+    EXPECT(LightMapping::paddleHit(1, 0, custom) == 164);
+    EXPECT(LightMapping::paddleHit(1, 600, custom) == 132);
+}
 } // namespace
 
 int main()
@@ -1675,6 +1758,7 @@ int main()
     testStepperEnable();
     testMultiPassHoming();
     testRuntimeConfiguration();
+    testLightMapping();
     testStepIntervalTable();
     testSharedIntervalTables();
     testScoreBoard();

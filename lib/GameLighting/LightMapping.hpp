@@ -9,20 +9,21 @@
 ///
 /// The 167-LED strip runs around the playfield in four segments:
 ///
-/// - Y-minimum wall (wall 0): ball X 0..gameplayAreaX -> LED 43..2
-///   (descending, because the strip starts at the far end of this wall).
+/// - Y-minimum wall (wall 0): ball X 0..gameplayAreaX -> LED 2..43
+///   (ascending from the strip-start end of this wall).
 /// - Player 1 paddle: paddle 0..paddleLimit -> LED 48..81.
-/// - Y-maximum wall (wall 1): ball X 0..gameplayAreaX -> LED 86..127.
+/// - Y-maximum wall (wall 1): ball X 0..gameplayAreaX -> LED 127..86
+///   (descending; wall X mapping is mirrored relative to ball coordinates).
 /// - Player 2 paddle: paddle 0..paddleLimit -> LED 164..132 (descending).
 ///
 /// All values are clamped to the input range, so positions slightly outside
 /// the playfield still map onto the segment endpoint.
 namespace LightMapping
 {
-    constexpr int16_t kWallMinAtStart = 43;  // ball X = 0
-    constexpr int16_t kWallMinAtEnd = 2;     // ball X = gameplayAreaX
-    constexpr int16_t kWallMaxAtStart = 86;  // ball X = 0
-    constexpr int16_t kWallMaxAtEnd = 127;   // ball X = gameplayAreaX
+    constexpr int16_t kWallMinAtStart = 2;   // ball X = 0
+    constexpr int16_t kWallMinAtEnd = 43;    // ball X = gameplayAreaX
+    constexpr int16_t kWallMaxAtStart = 127; // ball X = 0
+    constexpr int16_t kWallMaxAtEnd = 86;    // ball X = gameplayAreaX
 
     constexpr int16_t kPlayer1AtMin = 48;    // paddle position = 0
     constexpr int16_t kPlayer1AtMax = 81;    // paddle position = paddleLimit
