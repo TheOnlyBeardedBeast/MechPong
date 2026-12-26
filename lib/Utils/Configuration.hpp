@@ -13,6 +13,26 @@
 
 constexpr uint8_t MICRO_STEP = PONG_MICRO_STEP;
 
+// Optional USB serial startup trace for diagnosing bring-up hangs. Build the
+// pico2_trace environment and open the USB serial monitor at 115200 baud.
+#ifndef PONG_STARTUP_TRACE
+#define PONG_STARTUP_TRACE 0
+#endif
+#if PONG_STARTUP_TRACE
+#define PONG_TRACE(message)                  \
+    do                                       \
+    {                                        \
+        Serial.print("[pong] ");             \
+        Serial.println(message);             \
+        Serial.flush();                      \
+    } while (0)
+#else
+#define PONG_TRACE(message) \
+    do                      \
+    {                       \
+    } while (0)
+#endif
+
 // Shared stepper driver enable output (all DM542T ENA inputs are driven from
 // this one GPIO). Active-low by default; set STEPPER_ENABLE_ACTIVE_HIGH to
 // true if the carrier board enables the drivers with a logic high level.

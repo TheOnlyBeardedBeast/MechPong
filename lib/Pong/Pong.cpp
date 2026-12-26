@@ -34,6 +34,7 @@ Pong::Pong() : Pong(defaultPongConfig())
 
 Pong::Pong(const PongConfig &config) : _config(config)
 {
+    PONG_TRACE("Pong ctor start");
     if (!this->_config.isValid())
     {
         this->_config = defaultPongConfig();
@@ -45,8 +46,10 @@ Pong::Pong(const PongConfig &config) : _config(config)
 
     WavTrigger *sound = new WavTrigger();
     sound->start();
+    PONG_TRACE("Pong sound started");
 
     uint stepOffset = (uint)pio_add_program(pio0, pulseProgram());
+    PONG_TRACE("Pong PIO program added");
 
     const PongConfig &cfg = this->_config;
 
@@ -67,6 +70,7 @@ Pong::Pong(const PongConfig &config) : _config(config)
 #endif
     this->ball->limitSwitchY = new Switch(22);
 
+    PONG_TRACE("Pong ball ready");
     this->ball->_xStepper->initStepPio(pio0, 0, stepOffset);
     this->ball->_yStepper->initStepPio(pio0, 1, stepOffset);
 
@@ -99,6 +103,7 @@ Pong::Pong(const PongConfig &config) : _config(config)
     Switch *player1ButtonL = new Switch(9);
     PongPlayer *player1 = new PongPlayer(paddle1, player1ButtonR, player1ButtonL);
 
+    PONG_TRACE("Pong paddles ready");
     Paddle::instances[0] = paddle0;
     Paddle::instances[1] = paddle1;
 
@@ -107,6 +112,7 @@ Pong::Pong(const PongConfig &config) : _config(config)
     // for builds that construct Pong without that early setup path.
     GameLighting &lighting = gameLighting();
     lighting.begin();
+    PONG_TRACE("Pong steppers and lighting ready");
 
     this->ctx.ball = this->ball;
     this->ctx.lighting = &lighting;
@@ -117,6 +123,7 @@ Pong::Pong(const PongConfig &config) : _config(config)
     this->ctx.score.setAddresses(this->_config.scoreDisplayIds);
     this->ctx.score.setWinScore(this->_config.winScore);
     this->ctx.score.renderAll();
+    PONG_TRACE("Pong score rendered");
 
 #if TELEMETRY_ENABLED
     // Serial1 (GP16 TX / GP17 RX) is dedicated to the Luckfox once the audio
@@ -129,6 +136,7 @@ Pong::Pong(const PongConfig &config) : _config(config)
     this->state = &standByState();
     this->gameState = this->state->id();
     this->state->enter(this->ctx);
+    PONG_TRACE("Pong ctor done");
 }
 
 bool Pong::isAiControlled(int side) const
