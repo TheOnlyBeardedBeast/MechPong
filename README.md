@@ -35,24 +35,33 @@ RP2350B-Plus-W (RP2350B).
 - **Mechanical score displays** — four Alfa-Zeta / Flipdigits magnetic
   7-segment digit modules share the WAV Trigger UART and are addressed by
   configurable identification numbers.
+- **Playfield lighting** — a 167-LED WS2812B strip on GPIO 7 shows boot,
+  calibration, idle and play states, localizes impact waves to the wall or
+  paddle that was hit, and strobes the strip on goals.
 - **Status LED and host tests** — LED patterns show standby, gesture progress,
   AI play and calibration faults; pure gameplay logic has host-side unit tests
   and CI builds.
 
 ## Gameplay
 
-- From standby, press either player's serve button briefly (< 1 s) to start a
-  two-player match.
+Each player has two equivalent serve buttons (GP2/GP13 primary and GP8/GP9
+additional), so left- and right-handed players can use whichever button is
+more comfortable. Either serve button works for every gesture and for serving.
+
+- From standby, press either serve button of either player briefly (< 1 s) to
+  start a two-player match.
 - Hold a serve button for 1 s up to 3 s to run calibration.
 - Hold a serve button for at least 3 s to start a match against an AI opponent.
   The player whose button was held keeps their paddle; the AI controls the other
   paddle. If the AI is selected to serve, it launches automatically after a short
   delay.
-- Hold both serve buttons together for at least `demoHoldMs` (default 10 s) to
-  enter demo mode. Both paddles are then AI-controlled and play each other;
-  encoder interrupts are ignored on both sides and the AI serves automatically.
-- During the serve state, press the shooter's button to launch the ball. The
-  paddle's velocity at that moment biases the serve angle.
+- Hold one serve button on each player together for at least `demoHoldMs`
+  (default 10 s) to enter demo mode. Both paddles are then AI-controlled and
+  play each other; encoder interrupts are ignored on both sides and the AI
+  serves automatically.
+- During the serve state, press either of the shooter's serve buttons to launch
+  the ball; both players can serve during a match. The paddle's velocity at that
+  moment biases the serve angle.
 - The ball bounces off the top and bottom walls; the return angle is determined
   by where the ball hits the paddle.
 - The first player to reach `PongConfig::winScore` points (default **5**) wins.
@@ -89,6 +98,41 @@ The on-board LED shows the machine state:
 - **Calibration:** solid on; a failed calibration flashes five short blinks.
 - After a failed calibration the machine stays in standby and only accepts a
   calibration hold (at least 1 s) until homing succeeds.
+
+### Lighting strip
+
+A 167-LED WS2812B strip driven from GPIO 7 shows the machine's state and
+gameplay events. The lighting classes are copied from the standalone
+NeoPixelRing test project and wrapped by `GameLighting`:
+
+- **Booting:** whole strip red until the first game loop runs.
+- **Standby / idle:** 3-colour circular gradient (orange → magenta → azure)
+  travelling around the strip.
+- **Standby hold feedback:** while one serve button is held, the strip flashes
+  white once at `calibrationHoldMs` (calibration is now eligible) and flashes
+  once more at `aiHoldMs` (the AI match timeout is reached).
+- **Calibration:** static orange.
+- **Match:** dim 15% white glow.
+- **Wall / paddle hit:** an impact wave expands from the LED index matching the
+  hit position, while the dim glow stays on. The strip runs around the
+  playfield in four segments:
+
+| Hit | Input position | LED indices |
+| --- | --- | --- |
+| Y-minimum wall (Y = 0) | ball X 0 → `gameplayAreaX` | 2 → 43 (ascending) |
+| Player 1 paddle | paddle 0 → `paddleLimit` | 48 → 81 |
+| Y-maximum wall (Y = `gameplayAreaY`) | ball X 0 → `gameplayAreaX` | 127 → 86 (descending) |
+| Player 2 paddle | paddle 0 → `paddleLimit` | 164 → 132 (descending) |
+
+- **Goal:** full-strip white strobe (three blinks), then back to the dim glow.
+
+`GameLighting` queues core 0 events and is rendered from `loop1()` on core 1 so
+the strip keeps animating while core 0 blocks in goal settle, standby holds or
+calibration. FastLED uses PIO1 because all four PIO0 state machines are claimed
+by the steppers. Strip pin, LED count, brightness and the FastLED power limiter
+are in `lib/Utils/Configuration.hpp`. The
+Wokwi build compiles lighting out with `PONG_LIGHTING_ENABLED=0` because the
+simulator has no WS2812 PIO peripheral.
 
 ## Hardware
 
@@ -140,13 +184,14 @@ X limit switch uses GPIO40 there:
 | Player 1 paddle STEP / DIR | 4 / 5 |
 | Player 1 encoder A / B | 1 / 0 |
 | Player 1 home limit switch | 3 |
-| Player 1 serve button | 2 |
+| Player 1 serve buttons (primary / additional) | 2 / 8 |
 | Player 2 paddle STEP / DIR | 10 / 11 |
 | Player 2 encoder A / B | 14 / 15 |
 | Player 2 home limit switch | 12 |
-| Player 2 serve button | 13 |
+| Player 2 serve buttons (primary / additional) | 13 / 9 |
 | WAV Trigger + score display UART TX / RX (`Serial1`, 57600 baud) | 16 / 17 |
-| Shared stepper driver enable | 8 |
+| Shared stepper driver enable | 6 |
+| NeoPixel / WS2812B lighting strip data | 7 |
 | Status LED | `LED_BUILTIN` (Pico GPIO25; Waveshare LED2 GPIO23) |
 
 `MICRO_STEP` and all playfield, ball, and paddle dimensions are expressed in
@@ -154,7 +199,7 @@ microsteps. The default geometry values live in `lib/Utils/PongGeometry.h`
 (shared with the Wokwi display chip) and initialize the runtime
 `PongConfig` in `lib/Utils/PongConfig.hpp`.
 
-GPIO 8 drives the shared enable input of all DM542T drivers: it is disabled
+GPIO 6 drives the shared enable input of all DM542T drivers: it is disabled
 while the machine is idle in standby and enabled for calibration, centering
 and matches. The default is active-low; set `STEPPER_ENABLE_ACTIVE_HIGH` in
 `lib/Utils/Configuration.hpp` if the carrier board uses the opposite polarity.
@@ -197,6 +242,9 @@ Configuration that is not runtime-injectable stays compile-time:
   lookup tables are sized and indexed at compile time;
 - fixed hardware pin assignments and the driver enable polarity;
 - `TELEMETRY_ENABLED` and the telemetry baud rate, pins and sample rate in
+  `lib/Utils/Configuration.hpp`;
+- lighting settings (`PONG_LIGHTING_ENABLED`, `LIGHTING_LED_PIN`,
+  `LIGHTING_LED_COUNT`, brightness cap and power limiter) in
   `lib/Utils/Configuration.hpp`.
 
 Sound effects are numbered tracks on the WAV Trigger's SD card:
@@ -222,16 +270,17 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
 - `GameState` remains the public state id; `main.cpp` uses it to skip encoder
   target updates during calibration, when calibration owns the jog motion.
 - Core 1's `loop1()` forwards encoder targets to the paddle steppers, services
-  the PIO step IRQs (one per executed step), and samples telemetry when
-  `TELEMETRY_ENABLED` is set; there is no stepper polling loop. Main and
-  core-1 loops sleep 1 ms between polls because the PIO IRQ owns step timing.
+  the PIO step IRQs (one per executed step), samples telemetry when
+  `TELEMETRY_ENABLED` is set, and services the lighting animation tick; there
+  is no stepper polling loop. Main and core-1 loops sleep 1 ms between polls
+  because the PIO IRQ owns step timing.
 - Shared motion state is guarded: `gameState`, `Paddle::attached`,
   `Paddle::futureTarget` and the encoder-enable flags are `volatile`, and each
   stepper uses a Pico SDK `critical_section` so the game loop, core 1 and the
   PIO ISR never see a half-updated motion profile. Paddle target forwarding is
   also serialized with attach/detach so a point stop cannot race with a stale
   target.
-- `StepperEnable` holds GPIO 8 in the disabled state during startup and
+- `StepperEnable` holds GPIO 6 in the disabled state during startup and
   `STAND_BY`, and enables all stepper drivers with a short settle delay before
   any calibration, centering, or match state can move an axis.
 - In AI mode, `PongAi` writes the AI paddle target(s) from core 0 each game
@@ -250,8 +299,8 @@ are:
 
 | State | Responsibility | Next |
 | --- | --- | --- |
-| `StandByState` | Wait for a serve button; short press starts a match, 1–3 s hold calibrates, ≥3 s starts an AI match, both buttons held for `demoHoldMs` start AI-vs-AI demo mode; calibration fault restricts input to calibration | `CenterState`, `CalibrationState`, or stay |
-| `CalibrationState` | Home both paddles and the ball, then center them | `CenterState` |
+| `StandByState` | Wait for any player serve button; short press starts a match, 1–3 s hold calibrates, ≥3 s starts an AI match, one button on each player held for `demoHoldMs` starts AI-vs-AI demo mode; calibration fault restricts input to calibration | `CenterState`, `CalibrationState`, or stay |
+| `CalibrationState` | Home both paddles and the ball, then center them | `StandByState` |
 | `CenterState` | Reset the score and center the paddles and ball | `MatchInitState` |
 | `MatchInitState` | Choose the server, place the ball on that side, attach the paddles | `MatchServeState` |
 | `MatchServeState` | Wait for the shooter's button and launch the ball | `ServeProgressState` |
@@ -445,6 +494,7 @@ TX/RX pair as the WAV Trigger.
 | `lib/WavTrigger` | Robertsonics WAV Trigger serial control library |
 | `lib/ScoreBoard` | In-firmware score tracking and serial mechanical display output |
 | `lib/Telemetry` | Optional non-blocking binary position telemetry over `Serial1` |
+| `lib/GameLighting` | WS2812B strip effects, hit-to-LED mapping and the queued lighting controller |
 | `lib/Switch` | Limit switch / button wrapper |
 | `lib/Utils` | Runtime configuration, compile-time angles/geometry, game state, PIO program, math helpers |
 | `test/host` | Host-side unit tests and minimal Arduino/Pico mocks |
@@ -498,8 +548,8 @@ for RP2040 boards and the Wokwi simulation.
 ### Host tests
 
 Host-side tests exercise the pure motion, speed-scaling, collision, homing,
-AI and runtime-configuration code with minimal Arduino/Pico mocks. They do not
-require hardware or PlatformIO:
+AI, lighting-mapping and runtime-configuration code with minimal Arduino/Pico
+mocks. They do not require hardware or PlatformIO:
 
 ```sh
 bash test/host/run_tests.sh
@@ -519,8 +569,9 @@ Two Wokwi projects live under `wokwi/`:
   four active-low home limit switches so multi-pass calibration can be
   simulated, and renders the four mechanical 7-segment score digits on a custom
   scoreboard chip sharing `Serial1` with the WAV Trigger. With the auto switch
-  enabled it holds both serve buttons to demonstrate the two-AI demo mode. See
-  its README for the firmware and chip build steps.
+  enabled it holds both serve buttons to demonstrate the two-AI demo mode.
+  The lighting strip is compiled out in this build because Wokwi has no WS2812
+  PIO peripheral. See its README for the firmware and chip build steps.
 - `wokwi/pio-stepper-timer` is a focused test of the PIO step timing and IRQ.
 
 ## Calibration
@@ -529,9 +580,16 @@ On startup the machine waits in standby. Hold either serve button for at least
 one second (and release before three seconds) to calibrate:
 
 1. Both paddles retract until their home limit switches trigger.
-2. The ball carriage homes Y, then X, against its limit switches.
-3. Paddles and ball move to their center positions, then the machine proceeds to
-   a new match and waits for the shooter to serve.
+2. The ball carriage homes Y toward its minimum end, then homes X toward the
+   physical edge where the X limit switch is mounted. The X axis carries its
+   own homing direction so the motor DIR output stays non-inverted for
+   gameplay (the switch end is reached by negative X steps on the standard
+   wiring). All limit switches use `INPUT_PULLUP` and are active-low (idle
+   HIGH, pressed LOW). After the X switch triggers, ball X is assigned
+   `-(ballWidthHalf())` (the half-ball safe zone past that edge), mirroring
+   the Y safe-zone offset.
+3. Paddles and ball move to their center positions, then the machine returns to
+   standby (idle); a short button press starts the next match.
 
 Homing uses three increasingly precise passes, like a 3D printer endstop
 calibration:
@@ -544,8 +602,11 @@ calibration:
    `calibrationSpeedFine` to set the final home position.
 
 Each homing sequence times out after `calibrationTimeoutMs` (default 15 s), and
-centering is also timeout-protected. On a timeout the motors stop, the LED
-flashes five times, and the game returns to standby with a calibration fault.
+centering is also timeout-protected. The switch-release part of each backoff is
+bounded to four times `calibrationBackoffSteps`, so a stuck or mis-wired switch
+fails the calibration quickly instead of driving the axis across the playfield
+for the full timeout. On a timeout the motors stop, the LED flashes five times,
+and the game returns to standby with a calibration fault.
 In that state short presses are rejected and a match cannot start until a
 calibration hold (at least `calibrationHoldMs`, default 1 s) completes
 successfully.

@@ -22,7 +22,7 @@ keeps the step IRQ on core 1.
 | `chips/mechpong-scoreboard.chip.json` | Scoreboard chip pinout and 336x132 display definition |
 | `diagram.json` | Pico, custom display chip, buttons, encoders, simulated home outputs |
 | `wokwi.toml` | Firmware paths and custom chip registration |
-| `platformio.ini` | Build environment; reuses the repository's `lib/` folder |
+| `platformio.ini` | Build environment; reuses the repository's `lib/` folder and disables the WS2812 lighting (`PONG_LIGHTING_ENABLED=0`) |
 
 ## Build
 
@@ -57,9 +57,9 @@ wokwi-cli chip compile chips/mechpong-scoreboard.chip.c -o chips/mechpong-scoreb
 
 | Control | Function |
 | --- | --- |
-| `btnP1` / `btnP2` | Player 1 / player 2 serve and start buttons (GP2 / GP13) |
+| `btnP1` / `btnP2` | Player 1 / player 2 primary serve and start buttons (GP2 / GP13; the firmware's extra GP8 / GP9 buttons are not wired in the simulation) |
 | `enc1` / `enc2` | Player 1 / player 2 rotary encoders (GP1,0 / GP14,15) |
-| `autoSw` | Slide left = AI demo mode, right = manual paddles/buttons |
+| `autoSw` | Slide left = AI demo mode, right = manual paddles/buttons (GP27, simulation-only) |
 
 With the auto switch in the left position the simulation holds both serve
 buttons for the configured demo gesture (`PongConfig::demoHoldMs`, 10 seconds by
