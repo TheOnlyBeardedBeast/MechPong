@@ -108,7 +108,10 @@ PongState *CalibrationState::run(PongContext &ctx)
     sleep_ms(1000);
 
     ctx.calibrationFault = false;
-    return &centerState();
+    ctx.score.resetScore();
+    // Calibration leaves paddles and ball centered; return to standby so the
+    // player starts the next match explicitly instead of auto-starting one.
+    return &standByState();
 }
 } // namespace
 
