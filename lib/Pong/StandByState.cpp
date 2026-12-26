@@ -38,19 +38,20 @@ PongState *StandByState::run(PongContext &ctx)
     PongPlayer *player1 = ctx.players[1];
 
     if (player0 == NULL || player1 == NULL ||
-        player0->shootButtonR == NULL || player1->shootButtonR == NULL)
+        !player0->hasShootButton() || !player1->hasShootButton())
     {
         return NULL;
     }
 
-    const bool pressed0 = player0->shootButtonR->isClicked();
-    const bool pressed1 = player1->shootButtonR->isClicked();
+    const bool pressed0 = player0->isShootButtonPressed();
+    const bool pressed1 = player1->isShootButtonPressed();
 
     if (!pressed0 && !pressed1)
     {
         return NULL;
     }
 
+    const PongConfig &cfg = ctx.cfg();
     const uint32_t gestureStartUs = time_us_32();
     const int clicker = pressed0 ? 0 : 1;
 
@@ -59,11 +60,11 @@ PongState *StandByState::run(PongContext &ctx)
 
     sleep_ms(10);
 
-    while (ctx.players[clicker]->shootButtonR->isClicked())
+    while (ctx.players[clicker]->isShootButtonPressed())
     {
         const uint32_t now = time_us_32();
-        const bool bothNow = player0->shootButtonR->isClicked() &&
-                             player1->shootButtonR->isClicked();
+        const bool bothNow = player0->isShootButtonPressed() &&
+                             player1->isShootButtonPressed();
 
         if (bothNow)
         {
@@ -76,7 +77,7 @@ PongState *StandByState::run(PongContext &ctx)
             const uint32_t bothHeldMs = (now - bothStartUs) / 1000u;
 
             if (!ctx.calibrationFault &&
-                bothHeldMs >= (uint32_t)ctx.cfg().demoHoldMs)
+                bothHeldMs >= (uint32_t)cfg.demoHoldMs)
             {
                 // Demo gesture: both serve buttons held together. Both
                 // paddles are driven by the AI and play each other.
@@ -86,14 +87,15 @@ PongState *StandByState::run(PongContext &ctx)
                 return &centerState();
             }
 
-            StatusLed::holdProgress(bothHeldMs, ctx.cfg(), true);
+            StatusLed::holdProgress(bothHeldMs, cfg, true);
         }
         else
         {
             bothHeld = false;
             bothStartUs = 0;
             const uint32_t heldMs = (now - gestureStartUs) / 1000u;
-            StatusLed::holdProgress(heldMs, ctx.cfg(), false);
+
+            StatusLed::holdProgress(heldMs, cfg, false);
         }
 
         sleep_ms(10);
@@ -101,8 +103,6 @@ PongState *StandByState::run(PongContext &ctx)
 
     const uint32_t heldTime = (time_us_32() - gestureStartUs) / 1000;
     StatusLed::set(true);
-
-    const PongConfig &cfg = ctx.cfg();
     Player clickerSide = (clicker == 0) ? Player::Player1 : Player::Player2;
     PongState *next;
 

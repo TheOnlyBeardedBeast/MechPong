@@ -81,8 +81,9 @@ Pong::Pong(const PongConfig &config) : _config(config)
     paddle0->_stepper->setPositionLimits(0, cfg.paddleLimit);
     paddle0->limitSwitch = new Switch(3);
 
-    Switch *player0Button = new Switch(2);
-    PongPlayer *player0 = new PongPlayer(paddle0, player0Button, player0Button);
+    Switch *player0ButtonR = new Switch(2);
+    Switch *player0ButtonL = new Switch(8);
+    PongPlayer *player0 = new PongPlayer(paddle0, player0ButtonR, player0ButtonL);
 
     Paddle *paddle1 = new Paddle();
     paddle1->initializeStepper(10, 11, &this->_config);
@@ -92,8 +93,9 @@ Pong::Pong(const PongConfig &config) : _config(config)
     paddle1->_stepper->setPositionLimits(0, cfg.paddleLimit);
     paddle1->limitSwitch = new Switch(12);
 
-    Switch *player1Button = new Switch(13);
-    PongPlayer *player1 = new PongPlayer(paddle1, player1Button, player1Button);
+    Switch *player1ButtonR = new Switch(13);
+    Switch *player1ButtonL = new Switch(9);
+    PongPlayer *player1 = new PongPlayer(paddle1, player1ButtonR, player1ButtonL);
 
     Paddle::instances[0] = paddle0;
     Paddle::instances[1] = paddle1;

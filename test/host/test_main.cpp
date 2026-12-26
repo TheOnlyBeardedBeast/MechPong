@@ -520,7 +520,9 @@ void testAiDemoBothSides()
 }
 
 uint32_t g_button0ReleaseUs = 0;
+uint32_t g_button0ExtraReleaseUs = 0;
 uint32_t g_button1ReleaseUs = 0;
+uint32_t g_button1ExtraReleaseUs = 0;
 bool g_standbyButtonsSimulated = false;
 
 int simulatedStandbyButtons(int pin)
@@ -533,9 +535,17 @@ int simulatedStandbyButtons(int pin)
     {
         return host_time_us < g_button0ReleaseUs ? LOW : HIGH;
     }
+    if (pin == 8)
+    {
+        return host_time_us < g_button0ExtraReleaseUs ? LOW : HIGH;
+    }
     if (pin == 13)
     {
         return host_time_us < g_button1ReleaseUs ? LOW : HIGH;
+    }
+    if (pin == 9)
+    {
+        return host_time_us < g_button1ExtraReleaseUs ? LOW : HIGH;
     }
     return HIGH;
 }
@@ -549,9 +559,11 @@ void testStandbyDemoGesture()
     ball.init(18, 19, 21, 20, &config);
     WavTrigger sound;
     Switch button0(2);
+    Switch button0Extra(8);
     Switch button1(13);
-    PongPlayer player0(&rig.p0, &button0, &button0);
-    PongPlayer player1(&rig.p1, &button1, &button1);
+    Switch button1Extra(9);
+    PongPlayer player0(&rig.p0, &button0, &button0Extra);
+    PongPlayer player1(&rig.p1, &button1, &button1Extra);
 
     PongContext ctx;
     ctx.ball = &ball;
@@ -562,6 +574,11 @@ void testStandbyDemoGesture()
 
     host_digital_read_hook = simulatedStandbyButtons;
     g_standbyButtonsSimulated = true;
+
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs = 0;
+    g_button1ReleaseUs = 0;
+    g_button1ExtraReleaseUs = 0;
 
     // Holding both serve buttons through demoHoldMs enters two-AI demo mode.
     host_reset_time();
@@ -603,6 +620,23 @@ void testStandbyDemoGesture()
     EXPECT(Paddle::encoderEnabled[0]);
     EXPECT(Paddle::encoderEnabled[1]);
 
+    // A short press of either player's extra serve button starts a
+    // two-player match.
+    for (int extraPlayer = 0; extraPlayer < 2; extraPlayer++)
+    {
+        ctx.setTwoPlayer();
+        host_reset_time();
+        g_button0ReleaseUs = 0;
+        g_button0ExtraReleaseUs = extraPlayer == 0 ? 100000u : 0;
+        g_button1ReleaseUs = 0;
+        g_button1ExtraReleaseUs = extraPlayer == 1 ? 100000u : 0;
+        next = standByState().run(ctx);
+        EXPECT(next == &centerState());
+        EXPECT(!ctx.hasAi());
+        EXPECT(Paddle::encoderEnabled[0]);
+        EXPECT(Paddle::encoderEnabled[1]);
+    }
+
     // Holding one serve button past aiHoldMs still starts a single-AI match.
     ctx.setTwoPlayer();
     host_reset_time();
@@ -615,6 +649,92 @@ void testStandbyDemoGesture()
     EXPECT(!ctx.isAiControlled(0));
     EXPECT(Paddle::encoderEnabled[0]);
     EXPECT(!Paddle::encoderEnabled[1]);
+
+    // Holding Player 2's extra button past aiHoldMs starts an AI match on
+    // Player 1's paddle.
+    ctx.setTwoPlayer();
+    host_reset_time();
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs = 0;
+    g_button1ReleaseUs = 0;
+    g_button1ExtraReleaseUs =
+        ((uint32_t)config.aiHoldMs + 500u) * 1000u;
+    next = standByState().run(ctx);
+    EXPECT(next == &centerState());
+    EXPECT(ctx.isAiControlled(0));
+    EXPECT(!ctx.isAiControlled(1));
+    EXPECT(!Paddle::encoderEnabled[0]);
+    EXPECT(Paddle::encoderEnabled[1]);
+
+    // The demo gesture works with a mix of primary and extra buttons.
+    ctx.setTwoPlayer();
+    host_reset_time();
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs =
+        (uint32_t)config.demoHoldMs * 1000u + 100000u;
+    g_button1ReleaseUs = g_button0ExtraReleaseUs;
+    g_button1ExtraReleaseUs = 0;
+    next = standByState().run(ctx);
+    EXPECT(next == &centerState());
+    EXPECT(ctx.isAiControlled(0));
+    EXPECT(ctx.isAiControlled(1));
+    EXPECT(!Paddle::encoderEnabled[0]);
+    EXPECT(!Paddle::encoderEnabled[1]);
+
+    host_digital_read_hook = nullptr;
+    g_standbyButtonsSimulated = false;
+}
+
+void testServeWithEitherButton()
+{
+    host_reset_time();
+    PongConfig config;
+    PaddleFixture rig(&config);
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+    ball.setCurrentPosition(config.gameplayAreaX >> 1,
+                            config.gameplayAreaY >> 1);
+    WavTrigger sound;
+    Switch button0(2);
+    Switch button0Extra(8);
+    Switch button1(13);
+    Switch button1Extra(9);
+    PongPlayer player0(&rig.p0, &button0, &button0Extra);
+    PongPlayer player1(&rig.p1, &button1, &button1Extra);
+
+    PongContext ctx;
+    ctx.ball = &ball;
+    ctx.players[0] = &player0;
+    ctx.players[1] = &player1;
+    ctx.sound = &sound;
+    ctx.config = &config;
+
+    host_digital_read_hook = simulatedStandbyButtons;
+    g_standbyButtonsSimulated = true;
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs = 0;
+    g_button1ReleaseUs = 0;
+    g_button1ExtraReleaseUs = 0;
+
+    // No button pressed: a human shooter waits.
+    ctx.shooter = Player::Player1;
+    EXPECT(matchServeState().run(ctx) == NULL);
+
+    // Player 1 serves with the extra button.
+    g_button0ExtraReleaseUs = 100000u;
+    EXPECT(matchServeState().run(ctx) == &serveProgressState());
+
+    // Player 2 serves with the extra button.
+    g_button0ExtraReleaseUs = 0;
+    g_button1ExtraReleaseUs = 100000u;
+    ctx.shooter = Player::Player2;
+    EXPECT(matchServeState().run(ctx) == &serveProgressState());
+
+    // The other player's button does not serve for the shooter.
+    g_button1ExtraReleaseUs = 0;
+    g_button0ReleaseUs = 100000u;
+    ctx.shooter = Player::Player2;
+    EXPECT(matchServeState().run(ctx) == NULL);
 
     host_digital_read_hook = nullptr;
     g_standbyButtonsSimulated = false;
@@ -678,12 +798,41 @@ void testPongPlayerButtons()
     host_reset_time();
     Paddle paddle;
     Switch rightButton(2);
-    Switch leftButton(2);
+    Switch leftButton(8);
     PongPlayer player(&paddle, &rightButton, &leftButton);
 
     EXPECT(player.paddle == &paddle);
     EXPECT(player.shootButtonR == &rightButton);
     EXPECT(player.shootButtonL == &leftButton);
+    EXPECT(player.hasShootButton());
+
+    host_digital_read_hook = simulatedStandbyButtons;
+    g_standbyButtonsSimulated = true;
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs = 0;
+    host_reset_time();
+    EXPECT(!player.isShootButtonPressed());
+
+    g_button0ExtraReleaseUs = 100000u;
+    host_reset_time();
+    EXPECT(player.isShootButtonPressed());  // extra/left pressed
+    host_advance_us(100001u);
+    EXPECT(!player.isShootButtonPressed());
+
+    g_button0ExtraReleaseUs = 0;
+    g_button0ReleaseUs = 100000u;
+    host_reset_time();
+    EXPECT(player.isShootButtonPressed());  // primary/right pressed
+
+    g_button0ExtraReleaseUs = 100000u;
+    EXPECT(player.isShootButtonPressed());  // both pressed
+
+    host_digital_read_hook = nullptr;
+    g_standbyButtonsSimulated = false;
+
+    PongPlayer singleButton(&paddle, &rightButton, nullptr);
+    EXPECT(singleButton.hasShootButton());
+    EXPECT(!singleButton.isShootButtonPressed());
 }
 
 void triggerPioStepIrq(uint8_t slot = 0)
@@ -1520,6 +1669,7 @@ int main()
     testAiUpdateThrottle();
     testAiDemoBothSides();
     testStandbyDemoGesture();
+    testServeWithEitherButton();
     testPositionLimits();
     testCalibrationTimeout();
     testStepperEnable();

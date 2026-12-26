@@ -41,7 +41,7 @@ PongState *MatchServeState::run(PongContext &ctx)
             return NULL;
         }
     }
-    else if (!ctx.players[ctx.shooter]->shootButtonR->isClicked())
+    else if (!ctx.players[ctx.shooter]->isShootButtonPressed())
     {
         return NULL;
     }
