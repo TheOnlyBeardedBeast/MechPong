@@ -35,6 +35,20 @@ constexpr uint16_t TELEMETRY_RATE_HZ = 30;
 constexpr uint8_t TELEMETRY_TX_PIN = 16;
 constexpr uint8_t TELEMETRY_RX_PIN = 17;
 
+// Game lighting strip: a 167-LED WS2812B strip driven from GPIO 7 through
+// FastLED (PIO1, since the four stepper state machines claim all of PIO0).
+// Toggle PONG_LIGHTING_ENABLED to compile the lighting out; the Wokwi build
+// disables it because the simulator has no WS2812 PIO peripheral.
+#ifndef PONG_LIGHTING_ENABLED
+#define PONG_LIGHTING_ENABLED 1
+#endif
+constexpr uint8_t LIGHTING_LED_PIN = 7;
+constexpr uint16_t LIGHTING_LED_COUNT = 167;
+// Software brightness cap (~50%) and FastLED power limiter for the strip.
+constexpr uint8_t LIGHTING_BRIGHTNESS = 255;
+constexpr uint8_t LIGHTING_MAX_POWER_VOLTS = 5;
+constexpr uint32_t LIGHTING_MAX_POWER_MILLIAMPS = 5000;
+
 // Angle configuration (kept compile-time for the trig lookup tables).
 constexpr float DEG_RAD = M_PI / 180.0f;
 constexpr uint8_t ANGLE_STEP = 5;

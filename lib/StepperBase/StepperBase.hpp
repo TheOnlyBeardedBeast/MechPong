@@ -90,6 +90,12 @@ public:
     void setPinsInverted(bool pin1Invert, bool pin2Invert, bool pin3Invert, bool pin4Invert, bool enableInvert);
     void initStepPio(PIO pio, uint sm, uint offset);
 
+    /// @brief Reserve all four PIO0 state machines for the stepper axes.
+    ///
+    /// Safe to call more than once. Calling this before FastLED starts ensures
+    /// FastLED picks a free PIO block (PIO1) for the lighting strip.
+    static void claimPioStateMachines();
+
     /// @brief Install the shared PIO0 IRQ handler and enable PIO0_IRQ_0 on the
     /// calling core.
     ///

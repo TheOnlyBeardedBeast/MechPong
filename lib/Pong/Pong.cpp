@@ -100,7 +100,14 @@ Pong::Pong(const PongConfig &config) : _config(config)
     Paddle::instances[0] = paddle0;
     Paddle::instances[1] = paddle1;
 
+    // begin() is idempotent: setup() already starts the strip red early and
+    // claims the PIO0 state machines so FastLED uses PIO1. Keep the call here
+    // for builds that construct Pong without that early setup path.
+    GameLighting &lighting = gameLighting();
+    lighting.begin();
+
     this->ctx.ball = this->ball;
+    this->ctx.lighting = &lighting;
     this->ctx.players[0] = player0;
     this->ctx.players[1] = player1;
     this->ctx.sound = sound;
@@ -170,6 +177,11 @@ void Pong::run()
         this->ctx.ai.update(this->ctx, state);
     }
 
+    // Request the lighting state before running the state machine: standby
+    // blocks while a button is held, and the strip must already be in the
+    // idle look (not the red boot look) during that hold.
+    gameLighting().requestGameState(this->gameState);
+
     PongState *next = this->state->run(this->ctx);
 
     if (next != NULL && next != this->state)
@@ -183,6 +195,7 @@ void Pong::run()
         next->enter(this->ctx);
         StepperEnable::setEnabled(this->gameState != GameState::STAND_BY,
                                   this->_config.stepperEnableSettleMs);
+        gameLighting().requestGameState(this->gameState);
     }
 
     const uint32_t now = millis();
@@ -226,4 +239,9 @@ void Pong::updateTelemetry()
 
     this->_telemetry.flush();
 #endif
+}
+
+void Pong::updateLights()
+{
+    gameLighting().update(millis());
 }

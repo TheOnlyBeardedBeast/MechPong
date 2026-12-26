@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 #include <Configuration.hpp>
+#include <GameLighting.hpp>
 #include <Paddle.hpp>
 
 namespace
@@ -57,6 +58,8 @@ PongState *StandByState::run(PongContext &ctx)
 
     bool bothHeld = pressed0 && pressed1;
     uint32_t bothStartUs = bothHeld ? gestureStartUs : 0;
+    bool calibrationBlinked = false;
+    bool aiBlinked = false;
 
     sleep_ms(10);
 
@@ -94,6 +97,25 @@ PongState *StandByState::run(PongContext &ctx)
             bothHeld = false;
             bothStartUs = 0;
             const uint32_t heldMs = (now - gestureStartUs) / 1000u;
+
+            // One strip blink at each single-button hold threshold: when
+            // calibration becomes eligible, then again when the AI match
+            // threshold is reached.
+            if (ctx.lighting != NULL)
+            {
+                if (!calibrationBlinked &&
+                    heldMs >= (uint32_t)cfg.calibrationHoldMs)
+                {
+                    calibrationBlinked = true;
+                    ctx.lighting->triggerHoldBlink();
+                }
+                if (!aiBlinked && !ctx.calibrationFault &&
+                    heldMs >= (uint32_t)cfg.aiHoldMs)
+                {
+                    aiBlinked = true;
+                    ctx.lighting->triggerHoldBlink();
+                }
+            }
 
             StatusLed::holdProgress(heldMs, cfg, false);
         }

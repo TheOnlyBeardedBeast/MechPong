@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Configuration.hpp>
+#include <GameLighting.hpp>
 #include <Paddle.hpp>
 
 namespace
@@ -67,6 +68,10 @@ PongState *MatchRunState::run(PongContext &ctx)
             static_cast<uint16_t>(
                 static_cast<uint16_t>(ctx.score.getScore(1)) << 8);
         ctx.emitEvent(TelemetryEvent::Goal, scorer, packedScores);
+        if (ctx.lighting != NULL)
+        {
+            ctx.lighting->triggerGoal();
+        }
 
         Paddle::detachPaddles();
         Paddle::instances[0]->unsubScribe();
@@ -113,6 +118,10 @@ PongState *MatchRunState::run(PongContext &ctx)
         ctx.emitEvent(
             TelemetryEvent::WallBounce, wall,
             static_cast<uint16_t>(constrain(ctx.ball->getX(), 0L, 65535L)));
+        if (ctx.lighting != NULL)
+        {
+            ctx.lighting->triggerWallBounce(wall, ctx.ball->getX(), cfg);
+        }
         ctx.sound->trackPlayPoly(1);
         return &bounceProgressState();
     }

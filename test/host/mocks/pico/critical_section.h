@@ -12,6 +12,12 @@ inline void critical_section_init(critical_section_t *crit_sec)
     crit_sec->lock = 0;
 }
 
+inline void critical_section_init_with_lock_num(critical_section_t *crit_sec,
+                                                unsigned int)
+{
+    crit_sec->lock = 0;
+}
+
 inline void critical_section_deinit(critical_section_t *crit_sec)
 {
     crit_sec->lock = 0;

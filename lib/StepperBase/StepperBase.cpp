@@ -631,8 +631,27 @@ void StepperBase::step(long step)
     pio_sm_put_blocking(_stepPio, _stepSm, directionBit);
 }
 
+void StepperBase::claimPioStateMachines()
+{
+    for (uint sm = 0; sm < 4; sm++)
+    {
+        if (!pio_sm_is_claimed(pio0, sm))
+        {
+            pio_sm_claim(pio0, sm);
+        }
+    }
+}
+
 void StepperBase::initStepPio(PIO pio, uint sm, uint offset)
 {
+    // Claim the state machine so other PIO clients (FastLED picks a free PIO
+    // block) do not reuse the stepper's SM. The early setup path may already
+    // have claimed it via claimPioStateMachines().
+    if (!pio_sm_is_claimed(pio, sm))
+    {
+        pio_sm_claim(pio, sm);
+    }
+
     _stepPio = pio;
     _stepSm = sm;
     _StepPioOffset = offset;

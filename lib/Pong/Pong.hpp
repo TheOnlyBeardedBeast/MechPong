@@ -1,5 +1,6 @@
 #pragma once
 
+#include <GameLighting.hpp>
 #include <GameState.hpp>
 #include <PongConfig.hpp>
 #include <PongContext.hpp>
@@ -21,6 +22,11 @@ public:
     /// link. Call from core 1 so sampling continues while core 0 is blocked
     /// in a state transition. No-op unless TELEMETRY_ENABLED is set.
     void updateTelemetry();
+
+    /// @brief Service queued lighting commands and advance the LED
+    /// animations. Call from core 1 (or the main loop in single-core builds)
+    /// so the strip keeps animating while core 0 is blocked in a state.
+    void updateLights();
 
     bool isAiControlled(int side) const;
 

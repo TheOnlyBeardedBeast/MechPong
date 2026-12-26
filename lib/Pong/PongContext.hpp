@@ -10,6 +10,8 @@
 #include <Telemetry.hpp>
 #include <WavTrigger.hpp>
 
+class GameLighting;
+
 /// @brief State shared by all PongState implementations.
 struct PongContext
 {
@@ -17,6 +19,7 @@ struct PongContext
     PongPlayer *players[2] = {NULL, NULL};
     ScoreBoard score;
     WavTrigger *sound = NULL;
+    GameLighting *lighting = NULL;
     const PongConfig *config = nullptr;
     Telemetry *telemetry = nullptr;
 

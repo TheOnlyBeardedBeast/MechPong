@@ -8,8 +8,10 @@ CXX="${CXX:-g++}"
 OUT="${TMPDIR:-/tmp}/mechpong_host_tests"
 
 "$CXX" -std=c++17 -O2 -Wall -Wextra \
+    -DPONG_LIGHTING_ENABLED=0 \
     -Itest/host/mocks \
     -Ilib/Utils \
+    -Ilib/GameLighting \
     -Ilib/Telemetry \
     -Ilib/Ball \
     -Ilib/Paddle \

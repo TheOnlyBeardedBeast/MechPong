@@ -32,6 +32,9 @@ enum pio_interrupt_source
 inline pio_hw host_pio0{};
 inline PIO pio0 = &host_pio0;
 
+inline bool pio_sm_is_claimed(PIO, uint32_t) { return false; }
+inline void pio_sm_claim(PIO, uint32_t) {}
+
 inline pio_sm_config pio_get_default_sm_config()
 {
     pio_sm_config config = {0};

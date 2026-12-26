@@ -3,6 +3,7 @@
 #include <Ball.hpp>
 #include <Homing.hpp>
 #include <MotionPredict.hpp>
+#include <hardware/sync.h>
 #include <pico/critical_section.h>
 #include "sign.hpp"
 
@@ -68,7 +69,10 @@ void Paddle::initialize()
 {
     if (!s_updateLockInitialized)
     {
-        critical_section_init(&s_updateLock);
+        // Use a shared striped spinlock rather than claiming one of the eight
+        // exclusive runtime spinlocks needed by the steppers and FastLED.
+        critical_section_init_with_lock_num(
+            &s_updateLock, next_striped_spin_lock_num());
         s_updateLockInitialized = true;
     }
 }

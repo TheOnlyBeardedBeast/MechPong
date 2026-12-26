@@ -3,6 +3,8 @@
 #include "PongStates.hpp"
 
 #include <Configuration.hpp>
+#include <GameLighting.hpp>
+#include <Paddle.hpp>
 
 namespace
 {
@@ -41,6 +43,11 @@ public:
                 TelemetryEvent::WallBounce, wall,
                 static_cast<uint16_t>(
                     constrain(ctx.ball->getX(), 0L, 65535L)));
+            if (ctx.lighting != NULL)
+            {
+                ctx.lighting->triggerWallBounce(wall, ctx.ball->getX(),
+                                                ctx.cfg());
+            }
             ctx.sound->trackPlayPoly(1);
         }
 
@@ -56,6 +63,17 @@ public:
         ctx.emitEvent(TelemetryEvent::PaddleHit,
                       static_cast<uint8_t>(ctx.shooter),
                       static_cast<uint16_t>(ctx.pendingShotAngle));
+        if (ctx.lighting != NULL &&
+            (ctx.shooter == Player::Player1 || ctx.shooter == Player::Player2))
+        {
+            Paddle *paddle = Paddle::instances[(int)ctx.shooter];
+            if (paddle != NULL)
+            {
+                ctx.lighting->triggerPaddleHit(
+                    static_cast<uint8_t>(ctx.shooter), paddle->getPosition(),
+                    ctx.cfg());
+            }
+        }
         ctx.sound->trackPlayPoly(2);
         return &serveProgressState();
     }

@@ -217,6 +217,10 @@ void loop()
     game->updateTelemetry();
 #endif
 
+    // Lighting is compiled out in the Wokwi build, but keep the call here so
+    // the single-core loop matches the production loop1() wiring.
+    game->updateLights();
+
     // The PIO IRQ owns step timing, so the game loop does not need to poll at
     // kHz rates. Sleeping longer lets the Wokwi emulator idle between game
     // updates and keeps the simulated CPU/host load down.
