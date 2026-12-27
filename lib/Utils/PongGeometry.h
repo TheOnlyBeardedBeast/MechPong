@@ -7,7 +7,7 @@
 // (wokwi/mechpong/chips/mechpong-display.chip.c). All linear dimensions are in
 // microsteps.
 #ifndef PONG_MICRO_STEP
-#define PONG_MICRO_STEP 2
+#define PONG_MICRO_STEP 4
 #endif
 
 #define PONG_GAMEPLAY_AREA_X (1360 * PONG_MICRO_STEP)
