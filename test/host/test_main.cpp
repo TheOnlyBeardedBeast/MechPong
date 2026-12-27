@@ -52,6 +52,8 @@ void checkNear(double actual, double expected, double tolerance,
 #define EXPECT_NEAR(actual, expected, tolerance) \
     checkNear((actual), (expected), (tolerance), #actual, __FILE__, __LINE__)
 
+void expectSerial1Equals(const uint8_t *expected, size_t length);
+
 struct PaddleFixture
 {
     Paddle p0;
@@ -318,7 +320,7 @@ long expectedAiTarget(const PongConfig &config, float predictedY,
     const uint32_t skill = (uint32_t)testAiSkill(config);
     const long hitZone = (long)(config.paddleWidthHalf() +
                                 config.ballWidthHalf());
-    const long maxError = ((long)(100 - skill) * hitZone) / 100;
+    const long maxError = ((long)(100 - skill) * hitZone * 5) / 100;
 
     const uint32_t phase = nowMs % 4000u;
     const int32_t triangle = (phase < 2000u)
@@ -329,6 +331,30 @@ long expectedAiTarget(const PongConfig &config, float predictedY,
     long target = (long)lroundf(predictedY) - (long)config.ballWidth - offset;
     target = constrain(target, 0L, (long)config.paddleLimit);
     return target;
+}
+
+void testAiSkillScaling()
+{
+    PongConfig config;
+    const long hitZone = (long)(config.paddleWidthHalf() +
+                                config.ballWidthHalf());
+    const float predictedY = 600.0f;
+    const long centeredTarget =
+        (long)lroundf(predictedY) - (long)config.ballWidth;
+
+    config.aiSkill = 100;
+    EXPECT(expectedAiTarget(config, predictedY, 0) == centeredTarget);
+    EXPECT(expectedAiTarget(config, predictedY, 2000) == centeredTarget);
+
+    config.aiSkill = 50;
+    const long mediumError =
+        labs(expectedAiTarget(config, predictedY, 0) - centeredTarget);
+    EXPECT(mediumError > hitZone);
+
+    config.aiSkill = 0;
+    const long lowError =
+        labs(expectedAiTarget(config, predictedY, 0) - centeredTarget);
+    EXPECT(lowError > mediumError);
 }
 
 void testAiTracker()
@@ -595,18 +621,18 @@ void testStandbyDemoGesture()
     EXPECT((uint32_t)(host_time_us - 0u) >=
            (uint32_t)(config.demoHoldMs + 2000u) * 1000u);
 
-    // Releasing both before the demo threshold does not start demo mode.
+    // Releasing both before the demo threshold does not start demo mode;
+    // the long hold falls through to calibration.
     ctx.setTwoPlayer();
     host_reset_time();
     g_button0ReleaseUs =
         (uint32_t)config.demoHoldMs * 1000u - 100000u;
     g_button1ReleaseUs = g_button0ReleaseUs;
     next = standByState().run(ctx);
-    EXPECT(next == &centerState());
-    EXPECT(ctx.isAiControlled(1));
-    EXPECT(!ctx.isAiControlled(0));
+    EXPECT(next == &calibrationState());
+    EXPECT(!ctx.hasAi());
     EXPECT(Paddle::encoderEnabled[0]);
-    EXPECT(!Paddle::encoderEnabled[1]);
+    EXPECT(Paddle::encoderEnabled[1]);
 
     // A short press of one serve button still starts a two-player match.
     ctx.setTwoPlayer();
@@ -667,6 +693,18 @@ void testStandbyDemoGesture()
     EXPECT(!Paddle::encoderEnabled[0]);
     EXPECT(Paddle::encoderEnabled[1]);
 
+    // Holding one serve button past calibrationHoldMs runs calibration.
+    ctx.setTwoPlayer();
+    host_reset_time();
+    g_button0ReleaseUs =
+        ((uint32_t)config.calibrationHoldMs + 500u) * 1000u;
+    g_button1ReleaseUs = 0u;
+    next = standByState().run(ctx);
+    EXPECT(next == &calibrationState());
+    EXPECT(!ctx.hasAi());
+    EXPECT(Paddle::encoderEnabled[0]);
+    EXPECT(Paddle::encoderEnabled[1]);
+
     // The demo gesture works with a mix of primary and extra buttons.
     ctx.setTwoPlayer();
     host_reset_time();
@@ -718,24 +756,99 @@ void testServeWithEitherButton()
     g_button1ExtraReleaseUs = 0;
 
     // No button pressed: a human shooter waits.
+    host_reset_time();
     ctx.shooter = Player::Player1;
     EXPECT(matchServeState().run(ctx) == NULL);
 
-    // Player 1 serves with the extra button.
+    // Player 1 serves with the extra button after releasing it normally.
+    host_reset_time();
     g_button0ExtraReleaseUs = 100000u;
     EXPECT(matchServeState().run(ctx) == &serveProgressState());
+    EXPECT((uint32_t)host_time_us >= 100000u);
 
     // Player 2 serves with the extra button.
+    host_reset_time();
     g_button0ExtraReleaseUs = 0;
     g_button1ExtraReleaseUs = 100000u;
     ctx.shooter = Player::Player2;
     EXPECT(matchServeState().run(ctx) == &serveProgressState());
 
     // The other player's button does not serve for the shooter.
+    host_reset_time();
     g_button1ExtraReleaseUs = 0;
     g_button0ReleaseUs = 100000u;
     ctx.shooter = Player::Player2;
     EXPECT(matchServeState().run(ctx) == NULL);
+
+    host_digital_read_hook = nullptr;
+    g_standbyButtonsSimulated = false;
+}
+
+void testServeCancelMatch()
+{
+    host_reset_time();
+    PongConfig config;
+    PaddleFixture rig(&config);
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+    WavTrigger sound;
+    Switch button0(2);
+    Switch button0Extra(8);
+    Switch button1(13);
+    Switch button1Extra(9);
+    PongPlayer player0(&rig.p0, &button0, &button0Extra);
+    PongPlayer player1(&rig.p1, &button1, &button1Extra);
+
+    PongContext ctx;
+    ctx.ball = &ball;
+    ctx.players[0] = &player0;
+    ctx.players[1] = &player1;
+    ctx.sound = &sound;
+    ctx.config = &config;
+    ctx.shooter = Player::Player1;
+    ctx.lastWinner = Player::Player2;
+
+    host_digital_read_hook = simulatedStandbyButtons;
+    g_standbyButtonsSimulated = true;
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs = 0;
+    g_button1ReleaseUs = 0;
+    g_button1ExtraReleaseUs = 0;
+
+    // Holding the non-shooter's button does not cancel or serve.
+    host_reset_time();
+    g_button1ReleaseUs =
+        ((uint32_t)config.serveCancelHoldMs + 1000u) * 1000u;
+    ctx.shooter = Player::Player1;
+    EXPECT(matchServeState().run(ctx) == NULL);
+
+    // Holding the shooter's serve button for serveCancelHoldMs cancels the
+    // match and returns to the centering-to-standby state.
+    Paddle::attached = true;
+    host_reset_time();
+    g_button1ReleaseUs = 0;
+    g_button0ExtraReleaseUs =
+        ((uint32_t)config.serveCancelHoldMs + 1000u) * 1000u;
+    Serial1.reset();
+    PongState *next = matchServeState().run(ctx);
+    EXPECT(next == &centerStandByState());
+    EXPECT(ctx.shooter == Player::NOONE);
+    EXPECT(ctx.lastWinner == Player::NOONE);
+    EXPECT(!Paddle::attached);
+    EXPECT((uint32_t)host_time_us >=
+           (uint32_t)(config.serveCancelHoldMs + 500u) * 1000u);
+
+    const uint8_t gameOverExpected[] = {
+        SOM1, SOM2, 0x08, CMD_TRACK_CONTROL, TRK_PLAY_POLY, 5, 0x00, EOM,
+    };
+    expectSerial1Equals(gameOverExpected, sizeof(gameOverExpected));
+
+    // Entering the next state centers the paddles and ball.
+    next->enter(ctx);
+    EXPECT(rig.p0._stepper->targetPosition() == config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() == config.paddleCenter());
+    EXPECT(ball._xStepper->targetPosition() == (config.gameplayAreaX >> 1));
+    EXPECT(ball._yStepper->targetPosition() == (config.gameplayAreaY >> 1));
 
     host_digital_read_hook = nullptr;
     g_standbyButtonsSimulated = false;
@@ -992,6 +1105,77 @@ void expectSerial1Equals(const uint8_t *expected, size_t length)
     {
         EXPECT(Serial1.data[i] == expected[i]);
     }
+}
+
+void testStandbyIdleMusic()
+{
+    host_reset_time();
+    PongConfig config;
+    PaddleFixture rig(&config);
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+    WavTrigger sound;
+    Switch button0(2);
+    Switch button0Extra(8);
+    Switch button1(13);
+    Switch button1Extra(9);
+    PongPlayer player0(&rig.p0, &button0, &button0Extra);
+    PongPlayer player1(&rig.p1, &button1, &button1Extra);
+
+    PongContext ctx;
+    ctx.ball = &ball;
+    ctx.players[0] = &player0;
+    ctx.players[1] = &player1;
+    ctx.sound = &sound;
+    ctx.config = &config;
+
+    const uint8_t startCommands[] = {
+        SOM1, SOM2, 0x08, CMD_TRACK_CONTROL, TRK_PLAY_POLY, 6, 0x00, EOM,
+        SOM1, SOM2, 0x08, CMD_TRACK_CONTROL, TRK_LOOP_ON, 6, 0x00, EOM,
+    };
+    const uint8_t stopCommands[] = {
+        SOM1, SOM2, 0x08, CMD_TRACK_CONTROL, TRK_LOOP_OFF, 6, 0x00, EOM,
+        SOM1, SOM2, 0x08, CMD_TRACK_CONTROL, TRK_STOP, 6, 0x00, EOM,
+    };
+
+    host_digital_read_hook = simulatedStandbyButtons;
+    g_standbyButtonsSimulated = true;
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs = 0;
+    g_button1ReleaseUs = 0;
+    g_button1ExtraReleaseUs = 0;
+
+    // Entering standby during boot does not start the music while the strip
+    // is still red; the first standby run starts it with the idle look.
+    Serial1.reset();
+    standByState().enter(ctx);
+    EXPECT(Serial1.length == 0);
+    host_reset_time();
+    PongState *next = standByState().run(ctx);
+    EXPECT(next == NULL);
+    expectSerial1Equals(startCommands, sizeof(startCommands));
+
+    // Changing game mode stops the idle music.
+    g_button0ReleaseUs = 100000u;
+    host_reset_time();
+    Serial1.reset();
+    next = standByState().run(ctx);
+    EXPECT(next == &centerState());
+    expectSerial1Equals(stopCommands, sizeof(stopCommands));
+
+    // A rejected press after a calibration fault stays in standby and keeps
+    // the music playing.
+    Serial1.reset();
+    standByState().enter(ctx);
+    ctx.calibrationFault = true;
+    host_reset_time();
+    next = standByState().run(ctx);
+    EXPECT(next == NULL);
+    expectSerial1Equals(startCommands, sizeof(startCommands));
+    ctx.calibrationFault = false;
+
+    host_digital_read_hook = nullptr;
+    g_standbyButtonsSimulated = false;
 }
 
 void testScoreBoard()
@@ -1667,6 +1851,7 @@ void testRuntimeConfiguration()
     EXPECT(config.ballWidthHalf() == PONG_BALL_WIDTH_HALF);
     EXPECT(config.ballXHomePos() == -(long)PONG_BALL_WIDTH_HALF);
     EXPECT(config.paddleCenter() == PONG_PADDLE_CENTER);
+    EXPECT(config.serveCancelHoldMs == 5000);
 
     // Every reference speed can be selected as the top speed.
     uint16_t previousPaddleMax = 0;
@@ -1771,6 +1956,10 @@ void testRuntimeConfiguration()
     EXPECT(!bad.isValid());
 
     bad = config;
+    bad.serveCancelHoldMs = 0;
+    EXPECT(!bad.isValid());
+
+    bad = config;
     bad.calibrationHoldMs = 3000;
     bad.aiHoldMs = 3000;
     EXPECT(!bad.isValid());
@@ -1781,6 +1970,8 @@ void testRuntimeConfiguration()
 
     const PongConfig defaults;
     EXPECT(defaults.isValid());
+    EXPECT(defaults.aiHoldMs == 1000);
+    EXPECT(defaults.calibrationHoldMs == 3000);
     EXPECT(defaults.demoHoldMs == 10000);
 }
 
@@ -1875,11 +2066,13 @@ int main()
     testPredictBallYWallBounce();
     testPredictBallYAtContact();
     testCollisionMath();
+    testAiSkillScaling();
     testAiTracker();
     testAiUpdateThrottle();
     testAiDemoBothSides();
     testStandbyDemoGesture();
     testServeWithEitherButton();
+    testServeCancelMatch();
     testPositionLimits();
     testCalibrationTimeout();
     testStepperEnable();
@@ -1891,6 +2084,7 @@ int main()
     testLightMapping();
     testStepIntervalTable();
     testSharedIntervalTables();
+    testStandbyIdleMusic();
     testScoreBoard();
     testTelemetry();
     testPongPlayerButtons();
