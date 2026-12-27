@@ -75,15 +75,15 @@ void StatusLed::holdProgress(uint32_t heldMs, const PongConfig &config,
         return;
     }
 
-    if (heldMs >= config.aiHoldMs)
+    if (heldMs >= config.calibrationHoldMs)
     {
-        // Fast blink once the AI threshold is reached.
-        writeLed(((heldMs - config.aiHoldMs) % 200u) < 100u);
+        // Fast blink once the calibration threshold is reached.
+        writeLed(((heldMs - config.calibrationHoldMs) % 200u) < 100u);
     }
-    else if (heldMs >= config.calibrationHoldMs)
+    else if (heldMs >= config.aiHoldMs)
     {
-        // Slower blink in the calibration gesture window.
-        writeLed(((heldMs - config.calibrationHoldMs) % 500u) < 250u);
+        // Slower blink in the AI match gesture window.
+        writeLed(((heldMs - config.aiHoldMs) % 500u) < 250u);
     }
     else
     {

@@ -147,21 +147,20 @@ PongState *StandByState::run(PongContext &ctx)
             bothStartUs = 0;
             const uint32_t heldMs = (now - gestureStartUs) / 1000u;
 
-            // One strip blink at each single-button hold threshold: when
-            // calibration becomes eligible, then again when the AI match
-            // threshold is reached.
+            // One strip blink at each single-button hold threshold: when the
+            // AI match becomes eligible, then again when calibration does.
             if (ctx.lighting != NULL)
             {
-                if (!calibrationBlinked &&
-                    heldMs >= (uint32_t)cfg.calibrationHoldMs)
-                {
-                    calibrationBlinked = true;
-                    ctx.lighting->triggerHoldBlink();
-                }
                 if (!aiBlinked && !ctx.calibrationFault &&
                     heldMs >= (uint32_t)cfg.aiHoldMs)
                 {
                     aiBlinked = true;
+                    ctx.lighting->triggerHoldBlink();
+                }
+                if (!calibrationBlinked &&
+                    heldMs >= (uint32_t)cfg.calibrationHoldMs)
+                {
+                    calibrationBlinked = true;
                     ctx.lighting->triggerHoldBlink();
                 }
             }
@@ -194,6 +193,13 @@ PongState *StandByState::run(PongContext &ctx)
             return NULL;
         }
     }
+    else if (heldTime >= cfg.calibrationHoldMs)
+    {
+        ctx.setTwoPlayer();
+        ctx.ai.reset();
+        leaveIdleMode(ctx);
+        next = &calibrationState();
+    }
     else if (heldTime >= cfg.aiHoldMs)
     {
         ctx.setAiOpponent(clickerSide);
@@ -201,13 +207,6 @@ PongState *StandByState::run(PongContext &ctx)
         leaveIdleMode(ctx);
         startMatch(ctx);
         next = &centerState();
-    }
-    else if (heldTime >= cfg.calibrationHoldMs)
-    {
-        ctx.setTwoPlayer();
-        ctx.ai.reset();
-        leaveIdleMode(ctx);
-        next = &calibrationState();
     }
     else
     {

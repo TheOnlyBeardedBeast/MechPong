@@ -64,8 +64,11 @@ struct PongConfig
     uint16_t encoderMinPulseWidthUs = 500;
 
     // Standby gestures and AI opponent tuning.
-    uint16_t calibrationHoldMs = 1000;
-    uint16_t aiHoldMs = 3000;
+    // Single-button hold thresholds: shorter hold starts an AI match, longer
+    // hold runs calibration; a release before aiHoldMs starts a two-player
+    // match.
+    uint16_t aiHoldMs = 1000;
+    uint16_t calibrationHoldMs = 3000;
     // Both serve buttons held together for this long enter demo mode, where
     // the AI controls both paddles.
     uint16_t demoHoldMs = 10000;

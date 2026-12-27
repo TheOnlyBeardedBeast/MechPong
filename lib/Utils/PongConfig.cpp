@@ -43,8 +43,8 @@ bool PongConfig::isValid() const
         return false;
     }
 
-    if (calibrationHoldMs == 0 || aiHoldMs <= calibrationHoldMs ||
-        demoHoldMs <= aiHoldMs)
+    if (aiHoldMs == 0 || calibrationHoldMs <= aiHoldMs ||
+        demoHoldMs <= calibrationHoldMs)
     {
         return false;
     }
