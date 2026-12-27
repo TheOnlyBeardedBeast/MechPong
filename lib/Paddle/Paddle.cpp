@@ -153,14 +153,14 @@ int Paddle::readB()
 
 void Paddle::increment()
 {
-    long next = this->futureTarget + 1;
+    long next = this->futureTarget + PADDLE_ENCODER_INCREMENT;
     this->futureTarget = constrain(next, 0L,
                                    (long)this->configuration().paddleLimit);
 }
 
 void Paddle::decrement()
 {
-    long next = this->futureTarget - 1;
+    long next = this->futureTarget - PADDLE_ENCODER_INCREMENT;
     this->futureTarget = constrain(next, 0L,
                                    (long)this->configuration().paddleLimit);
 }

@@ -13,6 +13,9 @@
 
 constexpr uint8_t MICRO_STEP = PONG_MICRO_STEP;
 
+// Target movement, in microsteps, for each accepted paddle encoder pulse.
+constexpr long PADDLE_ENCODER_INCREMENT = 2;
+
 // Optional USB serial startup trace for diagnosing bring-up hangs. Build the
 // pico2_trace environment and open the USB serial monitor at 115200 baud.
 #ifndef PONG_STARTUP_TRACE
