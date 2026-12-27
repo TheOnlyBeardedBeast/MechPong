@@ -59,8 +59,9 @@ PongState *MatchRunState::run(PongContext &ctx)
             return &hitProgressState();
         }
 
-        ctx.sound->trackPlayPoly(3);
         ctx.score.incrementScore(ctx.shooter);
+        const bool matchWon = ctx.score.checkForWinner();
+        ctx.sound->trackPlayPoly(matchWon ? 5 : 3);
 
         const uint8_t scorer = static_cast<uint8_t>(ctx.shooter);
         const uint16_t packedScores =
@@ -84,7 +85,7 @@ PongState *MatchRunState::run(PongContext &ctx)
         ctx.ball->resetSpeeds();
         ctx.ball->beginGoalSync();
 
-        if (ctx.score.checkForWinner())
+        if (matchWon)
         {
             ctx.emitEvent(TelemetryEvent::MatchEnd, scorer, packedScores);
             // Keep the winning score on the displays while the end state

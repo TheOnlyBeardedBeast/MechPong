@@ -10,6 +10,30 @@
 
 namespace
 {
+constexpr int IDLE_MUSIC_TRACK = 6;
+
+void startIdleMusic(PongContext &ctx)
+{
+    if (ctx.sound == NULL)
+    {
+        return;
+    }
+
+    ctx.sound->trackPlayPoly(IDLE_MUSIC_TRACK);
+    ctx.sound->trackLoop(IDLE_MUSIC_TRACK, true);
+}
+
+void stopIdleMusic(PongContext &ctx)
+{
+    if (ctx.sound == NULL)
+    {
+        return;
+    }
+
+    ctx.sound->trackLoop(IDLE_MUSIC_TRACK, false);
+    ctx.sound->trackStop(IDLE_MUSIC_TRACK);
+}
+
 class StandByState : public PongState
 {
 public:
@@ -18,7 +42,22 @@ public:
         return GameState::STAND_BY;
     }
 
+    void enter(PongContext &ctx) override
+    {
+        (void)ctx;
+        _idleMusicStarted = false;
+    }
+
     PongState *run(PongContext &ctx) override;
+
+private:
+    void leaveIdleMode(PongContext &ctx)
+    {
+        stopIdleMusic(ctx);
+        _idleMusicStarted = false;
+    }
+
+    bool _idleMusicStarted = false;
 };
 
 void startMatch(PongContext &ctx)
@@ -29,12 +68,21 @@ void startMatch(PongContext &ctx)
     Paddle::instances[0]->_stepper->setCurrentPosition(cfg.paddleCenter());
     Paddle::instances[1]->_stepper->setCurrentPosition(cfg.paddleCenter());
 
-    ctx.sound->trackPlayPoly(4);
-    sleep_ms(2000);
+    // ctx.sound->trackPlayPoly(4);
+    // sleep_ms(2000);
 }
 
 PongState *StandByState::run(PongContext &ctx)
 {
+    // Pong::run() requests the standby lighting state immediately before
+    // calling this. Start the idle music here instead of in enter() so it does
+    // not play during the boot phase while the strip is still red.
+    if (!this->_idleMusicStarted)
+    {
+        startIdleMusic(ctx);
+        this->_idleMusicStarted = true;
+    }
+
     PongPlayer *player0 = ctx.players[0];
     PongPlayer *player1 = ctx.players[1];
 
@@ -86,6 +134,7 @@ PongState *StandByState::run(PongContext &ctx)
                 // paddles are driven by the AI and play each other.
                 ctx.setAiDemo();
                 ctx.ai.reset();
+                leaveIdleMode(ctx);
                 startMatch(ctx);
                 return &centerState();
             }
@@ -136,6 +185,7 @@ PongState *StandByState::run(PongContext &ctx)
         {
             ctx.setTwoPlayer();
             ctx.ai.reset();
+            leaveIdleMode(ctx);
             next = &calibrationState();
         }
         else
@@ -148,6 +198,7 @@ PongState *StandByState::run(PongContext &ctx)
     {
         ctx.setAiOpponent(clickerSide);
         ctx.ai.reset();
+        leaveIdleMode(ctx);
         startMatch(ctx);
         next = &centerState();
     }
@@ -155,12 +206,14 @@ PongState *StandByState::run(PongContext &ctx)
     {
         ctx.setTwoPlayer();
         ctx.ai.reset();
+        leaveIdleMode(ctx);
         next = &calibrationState();
     }
     else
     {
         ctx.setTwoPlayer();
         ctx.ai.reset();
+        leaveIdleMode(ctx);
         startMatch(ctx);
         next = &centerState();
     }
