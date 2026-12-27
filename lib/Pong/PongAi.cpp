@@ -44,7 +44,13 @@ int32_t PongAi::aimOffset(const PongConfig &config, uint32_t nowMs) const
     const int32_t skill = (int32_t)aiSkill(config);
     const int32_t hitZone = (int32_t)(config.paddleWidthHalf() +
                                       config.ballWidthHalf());
-    const int32_t maxError = ((100 - skill) * hitZone) / 100;
+    // Scale the aiming error well beyond the hit zone. With only 1x the
+    // hit zone, low skill values still keep the paddle inside the hit zone
+    // and the AI can never miss. At 5x, the error exceeds the hit zone for
+    // a meaningful part of the swing once skill drops below 100.
+    constexpr int32_t AI_ERROR_HITZONE_MULTIPLIER = 5;
+    const int32_t maxError =
+        ((100 - skill) * hitZone * AI_ERROR_HITZONE_MULTIPLIER) / 100;
 
     if (maxError <= 0)
     {
