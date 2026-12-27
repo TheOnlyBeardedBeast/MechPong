@@ -68,14 +68,14 @@ paddles and plays an AI-vs-AI rally without any input. Slide the switch right to
 drive the paddles with the rotary encoders and start/serve with the buttons.
 
 Button holds follow the real machine: a short press starts a two-player match,
-holding for 1–3 seconds runs calibration, holding for at least 3 seconds starts
-a match against the AI on the opposite paddle, and holding both serve buttons
+holding for 1–3 seconds starts a match against the AI on the opposite paddle,
+holding for at least 3 seconds runs calibration, and holding both serve buttons
 together for at least `demoHoldMs` (default 10 seconds) starts demo mode with two
 AIs. In AI or demo mode the auto-play helper leaves AI paddles to the production
 `PongAi` controller; any human paddle can still be driven by its encoder (with
 the auto switch right).
 
-To run the calibration sequence, hold a serve button for 1–3 seconds. The
+To run the calibration sequence, hold a serve button for at least 3 seconds. The
 display chip simulates each axis's home limit switch: when an axis reaches its
 home coordinate the chip pulls the matching `*_HOME` pin low, and releases it
 when the axis backs off. The firmware therefore completes its three-pass homing

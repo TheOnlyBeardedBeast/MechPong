@@ -31,7 +31,8 @@ RP2350B-Plus-W (RP2350B).
   play against a predictive AI on the opposite paddle.
 - **AI demo mode** — hold both serve buttons together for at least ten seconds
   in standby to run an AI-vs-AI match where both paddles are AI-controlled.
-- **Sound** — a Robertsonics WAV Trigger board plays effects over UART.
+- **Sound** — a Robertsonics WAV Trigger board plays effects and looped standby
+  music over UART.
 - **Mechanical score displays** — four Alfa-Zeta / Flipdigits magnetic
   7-segment digit modules share the WAV Trigger UART and are addressed by
   configurable identification numbers.
@@ -50,18 +51,23 @@ more comfortable. Either serve button works for every gesture and for serving.
 
 - From standby, press either serve button of either player briefly (< 1 s) to
   start a two-player match.
-- Hold a serve button for 1 s up to 3 s to run calibration.
-- Hold a serve button for at least 3 s to start a match against an AI opponent.
-  The player whose button was held keeps their paddle; the AI controls the other
-  paddle. If the AI is selected to serve, it launches automatically after a short
-  delay.
+- Hold a serve button for 1 s up to 3 s to start a match against an AI
+  opponent (`aiHoldMs`, default 1 s). The player whose button was held keeps
+  their paddle; the AI controls the other paddle. If the AI is selected to
+  serve, it launches automatically after a short delay.
+- Hold a serve button for at least 3 s to run calibration (`calibrationHoldMs`,
+  default 3 s).
 - Hold one serve button on each player together for at least `demoHoldMs`
   (default 10 s) to enter demo mode. Both paddles are then AI-controlled and
   play each other; encoder interrupts are ignored on both sides and the AI
   serves automatically.
-- During the serve state, press either of the shooter's serve buttons to launch
-  the ball; both players can serve during a match. The paddle's velocity at that
-  moment biases the serve angle.
+- During the serve state, press and release either of the shooter's serve
+  buttons to launch the ball; both players can serve during a match. The
+  paddle's velocity at release biases the serve angle.
+- To cancel a match during the serve state, hold a serve button on the
+  shooter's side for `PongConfig::serveCancelHoldMs` (default **5 s**). The
+  game-over sound plays, the strip strobes, the paddles and ball center, and
+  the machine returns to standby.
 - The ball bounces off the top and bottom walls; the return angle is determined
   by where the ball hits the paddle.
 - The first player to reach `PongConfig::winScore` points (default **5**) wins.
@@ -82,22 +88,24 @@ more comfortable. Either serve button works for every gesture and for serving.
 - The AI predicts where the ball will meet its paddle, including wall bounces,
   and moves the paddle there. `PongConfig::aiSkill` (0–100) controls how
   responsive and accurate it is: higher values poll faster, use more of the
-  predicted intercept and aim with less error. The match mode lasts until the
-  game returns to standby or calibration starts.
+  predicted intercept and aim with less error. Lower skill values allow the
+  aiming error to exceed the paddle's hit zone, so the AI can miss and be
+  beaten. The match mode lasts until the game returns to standby or
+  calibration starts.
 
 ### Status LED
 
 The on-board LED shows the machine state:
 
 - **Standby:** a short heartbeat pulse every 1.6 s.
-- **Button held:** solid while below 1 s, slow blink in the calibration range
-  (1–3 s), and fast blink after 3 s when the AI gesture is armed.
+- **Button held:** solid while below 1 s, slow blink in the AI match range
+  (1–3 s), and fast blink after 3 s when calibration is armed.
 - **Both buttons held:** a double blink while the demo gesture is in progress.
 - **Two-player match / setup:** solid on.
 - **AI match / demo mode:** a double pulse every 1.2 s.
 - **Calibration:** solid on; a failed calibration flashes five short blinks.
 - After a failed calibration the machine stays in standby and only accepts a
-  calibration hold (at least 1 s) until homing succeeds.
+  calibration hold (at least 3 s) until homing succeeds.
 
 ### Lighting strip
 
@@ -109,8 +117,8 @@ NeoPixelRing test project and wrapped by `GameLighting`:
 - **Standby / idle:** 3-colour circular gradient (orange → magenta → azure)
   travelling around the strip.
 - **Standby hold feedback:** while one serve button is held, the strip flashes
-  white once at `calibrationHoldMs` (calibration is now eligible) and flashes
-  once more at `aiHoldMs` (the AI match timeout is reached).
+  white once at `aiHoldMs` (the AI match becomes eligible) and flashes once
+  more at `calibrationHoldMs` (calibration becomes eligible).
 - **Calibration:** static orange.
 - **Match:** dim 15% white glow.
 - **Wall / paddle hit:** an impact wave expands from the LED index matching the
@@ -243,8 +251,8 @@ Runtime-tunable values live in `struct PongConfig`
 - top speed selection (derived speed levels and scaled paddle maximum speed),
   motion acceleration (`acceleration`) and paddle quick-stop acceleration
   (`quickStopAcceleration`),
-- button gesture durations (`calibrationHoldMs`, `aiHoldMs`, `demoHoldMs`),
-  AI skill and AI serve delay,
+- button gesture durations (`aiHoldMs`, `calibrationHoldMs`, `demoHoldMs`,
+  `serveCancelHoldMs`), AI skill and AI serve delay,
 - winning-score hold time (`winnerHoldMs`, default 3000 ms),
 - points needed to win (`winScore`, default 5, valid 1–99),
 - calibration speeds, backoff distance and timeout,
@@ -271,6 +279,8 @@ Configuration that is not runtime-injectable stays compile-time:
   `ANGLE_COUNT`, `DEG_RAD`) in `lib/Utils/Configuration.hpp`, because the
   lookup tables are sized and indexed at compile time;
 - fixed hardware pin assignments and the driver enable polarity;
+- paddle encoder increment size in microsteps (`PADDLE_ENCODER_INCREMENT`,
+  currently 2);
 - `TELEMETRY_ENABLED` and the telemetry baud rate, pins and sample rate in
   `lib/Utils/Configuration.hpp`;
 - lighting settings (`PONG_LIGHTING_ENABLED`, `LIGHTING_LED_PIN`,
@@ -285,6 +295,11 @@ Sound effects are numbered tracks on the WAV Trigger's SD card:
 | 2 | Paddle hit / serve |
 | 3 | Point scored |
 | 4 | Match start |
+| 5 | Game over (winning point or cancelled match) |
+| 6 | Idle / standby music (looped while in standby) |
+
+Track 6 starts only once the strip enters its idle look, not during the red boot
+phase, and stops when a match, calibration or demo mode starts.
 
 ## How it works
 
@@ -343,13 +358,14 @@ stateDiagram-v2
     state "Align ball (match end)" as ALIGN_BALL_END
     state "Center for standby" as CENTER_STANDBY
 
-    STAND_BY --> CENTER : short press (two-player)<br/>hold >= aiHoldMs (AI match)<br/>both buttons held >= demoHoldMs (AI demo)
-    STAND_BY --> CALIBRATION : hold calibrationHoldMs..aiHoldMs<br/>or hold >= calibrationHoldMs after a fault
+    STAND_BY --> CENTER : short press (two-player)<br/>hold aiHoldMs..calibrationHoldMs (AI match)<br/>both buttons held >= demoHoldMs (AI demo)
+    STAND_BY --> CALIBRATION : hold >= calibrationHoldMs<br/>(also required after a fault)
     CALIBRATION --> STAND_BY : success (centered, fault cleared)<br/>or failure (fault set)
 
     CENTER --> MATCH_INIT : paddles and ball centered
     MATCH_INIT --> MATCH_SERVE : ball placed, paddles attached
-    MATCH_SERVE --> SERVE_PROGRESS : serve button pressed<br/>or AI serve delay elapsed
+    MATCH_SERVE --> SERVE_PROGRESS : shooter button pressed and released<br/>or AI serve delay elapsed
+    MATCH_SERVE --> CENTER_STANDBY : shooter button held >= serveCancelHoldMs (cancel match)
     SERVE_PROGRESS --> MATCH_RUN : ball enters playfield
     MATCH_RUN --> HIT_PROGRESS : paddle hit predicted
     MATCH_RUN --> BOUNCE_PROGRESS : wall contact
@@ -372,11 +388,11 @@ The logical transitions are:
 
 | State | Responsibility | Next |
 | --- | --- | --- |
-| `StandByState` | Wait for any player serve button; short press starts a match, 1–3 s hold calibrates, ≥3 s starts an AI match, one button on each player held for `demoHoldMs` starts AI-vs-AI demo mode; calibration fault restricts input to calibration | `CenterState`, `CalibrationState`, or stay |
+| `StandByState` | Wait for any player serve button; short press starts a two-player match, 1–3 s hold starts an AI match, ≥3 s hold calibrates, one button on each player held for `demoHoldMs` starts AI-vs-AI demo mode; calibration fault restricts input to calibration | `CenterState`, `CalibrationState`, or stay |
 | `CalibrationState` | Home both paddles and the ball, then center them | `StandByState` |
 | `CenterState` | Reset the score and center the paddles and ball | `MatchInitState` |
 | `MatchInitState` | Choose the server, place the ball on that side, attach the paddles | `MatchServeState` |
-| `MatchServeState` | Wait for the shooter's button and launch the ball | `ServeProgressState` |
+| `MatchServeState` | Wait for the shooter's button and launch the ball on release; holding it for `serveCancelHoldMs` cancels the match, plays the game-over sound and strobe, then centers for standby | `ServeProgressState` or `CenterStandByState` |
 | `ServeProgressState` | Wait until the ball re-enters the playfield | `MatchRunState` |
 | `MatchRunState` | Detect paddle hits, points, and wall bounces | `HitProgressState`, `BounceProgressState`, `AlignBallState`, or `AlignBallEndState` |
 | `HitProgressState` | Brake X onto the contact line and apply the return shot | `ServeProgressState` |
@@ -437,10 +453,11 @@ not biased toward zero. Edges closer than `PongConfig::encoderMinPulseWidthUs`
 or the window. After an idle gap longer than 250 ms the window is cleared and
 the edge only re-seeds the timestamp; pulses whose moving-average interval
 exceeds 80 ms (slow turning) are ignored. The filter window is also reset
-whenever the paddles are attached for a new match or point. Encoder input
-updates `futureTarget`, which is applied to the paddle stepper by the core 1
-update loop, giving smooth, rate-limited paddle motion. Interrupts for an
-AI-controlled paddle are ignored.
+whenever the paddles are attached for a new match or point. Each accepted pulse
+moves `futureTarget` by `PADDLE_ENCODER_INCREMENT` microsteps (currently 2, set
+in `lib/Utils/Configuration.hpp`). The updated target is applied to the paddle
+stepper by the core 1 update loop, giving smooth, rate-limited paddle motion.
+Interrupts for an AI-controlled paddle are ignored.
 
 ### Telemetry
 
@@ -652,7 +669,7 @@ Two Wokwi projects live under `wokwi/`:
 ## Calibration
 
 On startup the machine waits in standby. Hold either serve button for at least
-one second (and release before three seconds) to calibrate:
+three seconds to calibrate:
 
 1. Both paddles retract until their home limit switches trigger.
 2. The ball carriage homes Y toward its minimum end, then homes X toward the
@@ -683,7 +700,7 @@ fails the calibration quickly instead of driving the axis across the playfield
 for the full timeout. On a timeout the motors stop, the LED flashes five times,
 and the game returns to standby with a calibration fault.
 In that state short presses are rejected and a match cannot start until a
-calibration hold (at least `calibrationHoldMs`, default 1 s) completes
+calibration hold (at least `calibrationHoldMs`, default 3 s) completes
 successfully.
 
 Re-calibrate after moving the machine or changing belts, pulleys, or limit switch
