@@ -4,10 +4,41 @@
 
 #include <Arduino.h>
 #include <Configuration.hpp>
+#include <GameLighting.hpp>
 #include <Paddle.hpp>
 
 namespace
 {
+// The goal strobe is rendered while the lighting state is still Playing.
+// Keep MATCH_SERVE active long enough for the whole strobe (3 x 2 x 75 ms)
+// before CENTER_STANDBY switches the strip to its idle look.
+constexpr uint32_t CANCEL_STROBE_WAIT_MS = 500;
+
+void cancelMatch(PongContext &ctx)
+{
+    Paddle::detachPaddles();
+    Paddle::instances[0]->unsubScribe();
+    Paddle::instances[1]->unsubScribe();
+    Paddle::quickStop();
+    Paddle::resetAcceleration();
+
+    ctx.ball->resetGameSpeed();
+    ctx.ball->resetSpeeds();
+    ctx.shooter = Player::NOONE;
+    ctx.lastWinner = Player::NOONE;
+
+    if (ctx.sound != NULL)
+    {
+        ctx.sound->trackPlayPoly(5);
+    }
+    if (ctx.lighting != NULL)
+    {
+        ctx.lighting->triggerGoal();
+    }
+
+    sleep_ms(CANCEL_STROBE_WAIT_MS);
+}
+
 class MatchServeState : public PongState
 {
 public:
@@ -41,9 +72,25 @@ PongState *MatchServeState::run(PongContext &ctx)
             return NULL;
         }
     }
-    else if (!ctx.players[ctx.shooter]->isShootButtonPressed())
+    else
     {
-        return NULL;
+        PongPlayer *shooter = ctx.players[ctx.shooter];
+        if (!shooter->isShootButtonPressed())
+        {
+            return NULL;
+        }
+
+        const uint32_t holdStartMs = millis();
+        while (shooter->isShootButtonPressed())
+        {
+            if ((uint32_t)(millis() - holdStartMs) >=
+                (uint32_t)cfg.serveCancelHoldMs)
+            {
+                cancelMatch(ctx);
+                return &centerStandByState();
+            }
+            sleep_ms(1);
+        }
     }
 
     Paddle::instances[(int)ctx.shooter]->unsubScribe();

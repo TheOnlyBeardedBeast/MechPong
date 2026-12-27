@@ -49,6 +49,11 @@ bool PongConfig::isValid() const
         return false;
     }
 
+    if (serveCancelHoldMs == 0)
+    {
+        return false;
+    }
+
     if (calibrationTimeoutMs == 0)
     {
         return false;

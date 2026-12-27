@@ -70,6 +70,9 @@ struct PongConfig
     // the AI controls both paddles.
     uint16_t demoHoldMs = 10000;
     uint16_t aiServeDelayMs = 1000;
+    // Hold the shooter's serve button this long during the serve state to
+    // cancel the match and return to standby.
+    uint16_t serveCancelHoldMs = 5000;
     uint8_t aiSkill = 75; // 0..100
 
     // How long the winning score stays on the displays before the score is
