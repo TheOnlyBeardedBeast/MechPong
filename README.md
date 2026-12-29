@@ -8,6 +8,12 @@ game loop, motion control, collision prediction, scoring, and sound; the
 firmware also builds for the original Pico (RP2040) and the Waveshare
 RP2350B-Plus-W (RP2350B).
 
+## Video
+
+[![MechPong mechanical Pong table in action](docs/mechpong-video.jpg)](https://www.youtube.com/watch?v=DTx7fZqBJQU)
+
+Watch the working machine in action: [DIY Mechanical Pong Table - Boot, Idle, AI vs Player, Calibration](https://www.youtube.com/watch?v=DTx7fZqBJQU).
+
 ## Features
 
 - **Two-axis ball motion** — a NEMA 17 motor drives the X carriage, while two
@@ -179,6 +185,31 @@ allows the low-current Pico GPIOs to control the higher-current driver inputs.
 Each paddle is controlled by a 2-channel rotary encoder with 1200 pulses per
 rotation. Encoder channels A and B connect to the paddle's encoder inputs listed
 under [Pin assignments](#pin-assignments) and are read through GPIO interrupts.
+
+### Ball, paddles and magnets
+
+The ball and paddles on top of the glass are coupled magnetically to the
+internal mechanism beneath the glass:
+
+- **Ball:** a 22 mm cube containing a 2×2 square of magnets arranged in
+  alternating, locking orientations.
+- **Paddles:** 66 × 22 × 22 mm blocks, each using 4 magnets in alternating
+  orientations.
+- **Magnets:** the internal mechanism beneath the glass uses N38 magnets,
+  10 × 10 × 10 mm. The matching structures on top use the same arrangement with
+  10 × 10 × 2 mm magnets.
+
+### Playfield surface
+
+The play area is composed of two layers:
+
+1. **3 mm Dibond (aluminium composite)** — the playfield graphics are printed
+   directly onto it. This surface is extremely easy to scratch.
+2. **3 mm glass** — placed on top of the printed Dibond to protect its surface.
+
+As an additional scratch-resistance measure, the ball and paddles have felt pads
+on their undersides, and the moving mechanism beneath the play area also has
+felt pads.
 
 ### Power
 
@@ -732,6 +763,13 @@ MechPong is released under the GNU General Public License v3.0. See
 - [Arduino-Pico](https://github.com/earlephilhower/arduino-pico) core by Earle
   Philhower.
 - [PlatformIO](https://platformio.org/).
+
+### Honorable mention
+
+I would like to thank Cédric Boboch for the motivation: the project had been
+stagnant for almost a year, and he took my project and built his own version,
+[Smash-Makers](https://github.com/Boboch49/Smash-Makers). His feedback and
+progress motivated me to finish this project.
 
 [nema17]: https://www.omc-stepperonline.com/nema-17-high-temp-stepper-motor-59ncm-84oz-in-insulation-class-h-180c-17hs19-2004s1-h
 [nema23]: https://www.omc-stepperonline.com/p-series-nema-23-bipolar-1-8deg-1-20nm-169-934oz-in-2-8a-57x57x56mm-4-wires-23hp22-2804s
