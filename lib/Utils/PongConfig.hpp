@@ -76,7 +76,7 @@ struct PongConfig
     // Hold the shooter's serve button this long during the serve state to
     // cancel the match and return to standby.
     uint16_t serveCancelHoldMs = 5000;
-    uint8_t aiSkill = 50; // 0..100
+    uint8_t aiSkill = 70; // 0..100
 
     // How long the winning score stays on the displays before the score is
     // reset and the machine centers the playfield.
