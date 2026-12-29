@@ -177,3 +177,4 @@ struct HostSerial1
 };
 
 inline HostSerial1 Serial1;
+inline HostSerial1 Serial2;
