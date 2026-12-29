@@ -843,15 +843,76 @@ void testServeCancelMatch()
     };
     expectSerial1Equals(gameOverExpected, sizeof(gameOverExpected));
 
-    // Entering the next state centers the paddles and ball.
+    // Entering the next state centers only the ball first so the paddles do
+    // not sweep through the ball on their way to the center.
+    const long centerX = config.gameplayAreaX >> 1;
+    const long centerY = config.gameplayAreaY >> 1;
     next->enter(ctx);
+    EXPECT(ball._xStepper->targetPosition() == centerX);
+    EXPECT(ball._yStepper->targetPosition() == centerY);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    // While the ball is still centering the paddles must stay put.
+    EXPECT(next->run(ctx) == NULL);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    // Once the ball is centered, the paddles start moving to the center.
+    ball._xStepper->setCurrentPosition(centerX);
+    ball._yStepper->setCurrentPosition(centerY);
+    EXPECT(!ball.isRunning());
+    EXPECT(next->run(ctx) == NULL);
     EXPECT(rig.p0._stepper->targetPosition() == config.paddleCenter());
     EXPECT(rig.p1._stepper->targetPosition() == config.paddleCenter());
-    EXPECT(ball._xStepper->targetPosition() == (config.gameplayAreaX >> 1));
-    EXPECT(ball._yStepper->targetPosition() == (config.gameplayAreaY >> 1));
+
+    // The state finishes only after the paddles have finished centering.
+    EXPECT(next->run(ctx) == NULL);
+    rig.p0._stepper->setCurrentPosition(config.paddleCenter());
+    rig.p1._stepper->setCurrentPosition(config.paddleCenter());
+    EXPECT(next->run(ctx) == &standByState());
 
     host_digital_read_hook = nullptr;
     g_standbyButtonsSimulated = false;
+}
+
+void testCenterStateSequencing()
+{
+    host_reset_time();
+    PongConfig config;
+    PaddleFixture rig(&config);
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+
+    PongContext ctx;
+    ctx.ball = &ball;
+    ctx.config = &config;
+
+    const long centerX = config.gameplayAreaX >> 1;
+    const long centerY = config.gameplayAreaY >> 1;
+
+    PongState *state = &centerState();
+    state->enter(ctx);
+    EXPECT(ball._xStepper->targetPosition() == centerX);
+    EXPECT(ball._yStepper->targetPosition() == centerY);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    // Paddles wait until the ball has reached the center.
+    EXPECT(state->run(ctx) == NULL);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    ball._xStepper->setCurrentPosition(centerX);
+    ball._yStepper->setCurrentPosition(centerY);
+    EXPECT(state->run(ctx) == NULL);
+    EXPECT(rig.p0._stepper->targetPosition() == config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() == config.paddleCenter());
+
+    EXPECT(state->run(ctx) == NULL);
+    rig.p0._stepper->setCurrentPosition(config.paddleCenter());
+    rig.p1._stepper->setCurrentPosition(config.paddleCenter());
+    EXPECT(state->run(ctx) == &matchInitState());
 }
 
 void testPositionLimits()
@@ -2073,6 +2134,7 @@ int main()
     testStandbyDemoGesture();
     testServeWithEitherButton();
     testServeCancelMatch();
+    testCenterStateSequencing();
     testPositionLimits();
     testCalibrationTimeout();
     testStepperEnable();
