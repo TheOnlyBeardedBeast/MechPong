@@ -44,7 +44,6 @@ uint8_t txbuf[5];
 void WavTrigger::flush(void) {
 
 int i;
-uint8_t dat;
 
 	rxCount = 0;
 	rxLen = 0;
@@ -53,7 +52,7 @@ uint8_t dat;
 	  voiceTable[i] = 0xffff;
 	}
 	while(Serial1.available())
-		dat = Serial1.read();
+		Serial1.read();
 }
 
 

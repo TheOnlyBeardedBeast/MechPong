@@ -184,15 +184,28 @@ void testPredictBallYWallBounce()
     Ball ball;
     ball.init(18, 19, 21, 20, &config);
 
-    setAxis(*ball._yStepper, 2100, config.gameplayAreaY, 500.0f, 500.0f,
-            (float)config.acceleration);
+    const float axisSpeed = 500.0f;
+    const long startY = (long)config.gameplayAreaY - 100;
+    setAxis(*ball._yStepper, startY, config.gameplayAreaY,
+            axisSpeed, axisSpeed, (float)config.acceleration);
 
-    EXPECT_NEAR(MotionPredict::predictBallY(&ball, 0.1f, config), 2150.0f, 2.0f);
+    EXPECT_NEAR(MotionPredict::predictBallY(&ball, 0.1f, config),
+                (float)startY + 50.0f, 2.0f);
 
     // The Y stepper reaches the wall in 0.2 s, then restarts from rest toward
-    // the other side. In the remaining 0.1 s it covers ~46.9 steps.
+    // the other side. In the remaining 0.1 s it accelerates to axisSpeed and
+    // cruises.
+    const float accel = (float)config.acceleration;
+    const float accelTime = axisSpeed / accel;
+    const float remaining = 0.1f;
+    const float bounceDistance =
+        remaining <= accelTime
+            ? 0.5f * accel * remaining * remaining
+            : 0.5f * axisSpeed * axisSpeed / accel +
+                  (remaining - accelTime) * axisSpeed;
     const float afterBounce = MotionPredict::predictBallY(&ball, 0.3f, config);
-    EXPECT_NEAR(afterBounce, config.gameplayAreaY - 46.875f, 3.0f);
+    EXPECT_NEAR(afterBounce,
+                (float)config.gameplayAreaY - bounceDistance, 3.0f);
     EXPECT(afterBounce < (float)config.gameplayAreaY);
 }
 
@@ -235,15 +248,45 @@ void testPredictBallYAtContact()
                                                  &predictedY, config));
 
     // Long approach with a wall bounce in Y.
-    setAxis(*ball._xStepper, 2100, 0, -1000.0f, 1000.0f,
-            (float)config.acceleration);
-    setAxis(*ball._yStepper, 1800, config.gameplayAreaY, 500.0f, 500.0f,
-            (float)config.acceleration);
+    const float xSpeed = 1000.0f;
+    const float ySpeed = 500.0f;
+    const float accel = (float)config.acceleration;
+    const long xSpan = 2000;
+    const long xStart = contactX + xSpan;
+    const long yStart = (long)config.gameplayAreaY - 400;
+    setAxis(*ball._xStepper, xStart, 0, -xSpeed, xSpeed, accel);
+    setAxis(*ball._yStepper, yStart, config.gameplayAreaY,
+            ySpeed, ySpeed, accel);
+
+    // X cruises until its remaining distance is within its braking distance,
+    // then brakes for xSpeed / accel seconds while Y continues. Y reaches the
+    // wall, then accelerates from rest back towards the other side.
+    const float xStopDistance = xSpeed * xSpeed / (2.0f * accel);
+    const float contactTime =
+        ((float)xSpan - xStopDistance) / xSpeed + xSpeed / accel;
+    const float timeToWall = 400.0f / ySpeed;
+    float expectedY = (float)config.gameplayAreaY;
+
+    if (contactTime <= timeToWall)
+    {
+        expectedY = (float)yStart + ySpeed * contactTime;
+    }
+    else
+    {
+        const float afterBounce = contactTime - timeToWall;
+        const float yAccelTime = ySpeed / accel;
+        const float bounceDistance =
+            afterBounce <= yAccelTime
+                ? 0.5f * accel * afterBounce * afterBounce
+                : 0.5f * ySpeed * ySpeed / accel +
+                      (afterBounce - yAccelTime) * ySpeed;
+        expectedY = (float)config.gameplayAreaY - bounceDistance;
+    }
 
     predictedY = -1.0f;
     EXPECT(MotionPredict::predictBallYAtContact(&ball, contactX,
                                                 &predictedY, config));
-    EXPECT_NEAR(predictedY, 1606.875f, 5.0f);
+    EXPECT_NEAR(predictedY, expectedY, 5.0f);
     EXPECT(predictedY < (float)config.gameplayAreaY);
 }
 
@@ -296,15 +339,19 @@ void testCollisionMath()
     // Moving paddle changes the predicted relative hit position. With the
     // paddle stationary at center, the same ball hits at 90. Moving the paddle
     // up makes the ball relatively lower and moves the angle below 90.
-    setAxis(*rig.p0._stepper, paddleCenter, paddleCenter + 1000, 1000.0f,
-            (float)config.paddleMaxSpeed(), (float)config.acceleration);
-    aimBall(areaY / 2, -1000.0f);
+    const float movingBallSpeed = (float)config.startSpeed();
+    const long paddleTravel = config.paddleWidthHalf();
+    setAxis(*rig.p0._stepper, paddleCenter, paddleCenter + paddleTravel,
+            1000.0f, (float)config.paddleMaxSpeed(),
+            (float)config.acceleration);
+    aimBall(areaY / 2, -movingBallSpeed);
     byte movingUp = rig.p0.tryShoot(&ball);
     EXPECT(movingUp > 0 && movingUp < 90);
 
-    setAxis(*rig.p0._stepper, paddleCenter, paddleCenter - 1000, -1000.0f,
-            (float)config.paddleMaxSpeed(), (float)config.acceleration);
-    aimBall(areaY / 2, -1000.0f);
+    setAxis(*rig.p0._stepper, paddleCenter, paddleCenter - paddleTravel,
+            -1000.0f, (float)config.paddleMaxSpeed(),
+            (float)config.acceleration);
+    aimBall(areaY / 2, -movingBallSpeed);
     byte movingDown = rig.p0.tryShoot(&ball);
     EXPECT(movingDown > 90 && movingDown <= MAX_ANGLE);
 }
@@ -380,7 +427,9 @@ void testAiTracker()
     const long paddleCenter = config.paddleCenter();
 
     // Ball approaches the left contact line at X = ballShootOffset.
-    setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
+    const long ballStartX = config.gameplayAreaX >> 1;
+    const float ballSpeed = (float)config.startSpeed();
+    setAxis(*ball._xStepper, ballStartX, 0, -ballSpeed, ballSpeed,
             (float)config.acceleration);
     setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
             (float)config.acceleration);
@@ -394,8 +443,8 @@ void testAiTracker()
     EXPECT((long)rig.p0.futureTarget == 777);
 
     // When the ball moves away, the AI recenters.
-    setAxis(*ball._xStepper, 1000, config.gameplayAreaX, 1000.0f, 1000.0f,
-            (float)config.acceleration);
+    setAxis(*ball._xStepper, ballStartX, config.gameplayAreaX,
+            ballSpeed, ballSpeed, (float)config.acceleration);
     host_set_millis(100);
     ctx.ai.reset();
     ctx.ai.update(ctx, GameState::MATCH_RUN);
@@ -422,8 +471,8 @@ void testAiTracker()
     rig.p0.futureTarget = 0;
     rig.p1.futureTarget = 888;
 
-    setAxis(*ball._xStepper, 1500, config.gameplayAreaX, 1000.0f, 1000.0f,
-            (float)config.acceleration);
+    setAxis(*ball._xStepper, ballStartX, config.gameplayAreaX,
+            ballSpeed, ballSpeed, (float)config.acceleration);
     setAxis(*ball._yStepper, 800, 800, 0.0f, 1000.0f,
             (float)config.acceleration);
 
@@ -452,7 +501,9 @@ void testAiUpdateThrottle()
     ctx.setAiOpponent(Player::Player1);
     Paddle::attached = true;
 
-    setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
+    const long ballStartX = config.gameplayAreaX >> 1;
+    const float ballSpeed = (float)config.startSpeed();
+    setAxis(*ball._xStepper, ballStartX, 0, -ballSpeed, ballSpeed,
             (float)config.acceleration);
     setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
             (float)config.acceleration);
@@ -508,7 +559,9 @@ void testAiDemoBothSides()
     // Ball heading left: P2's AI tracks the intercept, P1's AI recenters.
     rig.p0.futureTarget = 0;
     rig.p1.futureTarget = 0;
-    setAxis(*ball._xStepper, 1000, 0, -1000.0f, 1000.0f,
+    const long ballStartX = config.gameplayAreaX >> 1;
+    const float ballSpeed = (float)config.startSpeed();
+    setAxis(*ball._xStepper, ballStartX, 0, -ballSpeed, ballSpeed,
             (float)config.acceleration);
     setAxis(*ball._yStepper, 600, 600, 0.0f, 1000.0f,
             (float)config.acceleration);
@@ -524,8 +577,8 @@ void testAiDemoBothSides()
     // Ball heading right: P1's AI tracks the intercept, P2's AI recenters.
     rig.p0.futureTarget = 0;
     rig.p1.futureTarget = 0;
-    setAxis(*ball._xStepper, 1000, config.gameplayAreaX, 1000.0f, 1000.0f,
-            (float)config.acceleration);
+    setAxis(*ball._xStepper, ballStartX, config.gameplayAreaX,
+            ballSpeed, ballSpeed, (float)config.acceleration);
     setAxis(*ball._yStepper, 800, 800, 0.0f, 1000.0f,
             (float)config.acceleration);
 
@@ -619,7 +672,9 @@ void testStandbyDemoGesture()
     EXPECT(!Paddle::encoderEnabled[0]);
     EXPECT(!Paddle::encoderEnabled[1]);
     EXPECT((uint32_t)(host_time_us - 0u) >=
-           (uint32_t)(config.demoHoldMs + 2000u) * 1000u);
+           (uint32_t)config.demoHoldMs * 1000u);
+    EXPECT(host_time_us <
+           (uint32_t)(config.demoHoldMs + 1000u) * 1000u);
 
     // Releasing both before the demo threshold does not start demo mode;
     // the long hold falls through to calibration.
@@ -1154,7 +1209,9 @@ void testSharedIntervalTables()
     PaddleFixture replacedRig(&replacedConfig);
     EXPECT(replacedRig.p0._stepper->intervalTable() == normalTable);
     EXPECT_NEAR(replacedRig.p0._stepper->intervalTable()[0],
-                (float)(0.676 * sqrt(2.0 / 40000.0) * 1000000.0), 0.0001);
+                (float)(0.676 * sqrt(2.0 / (double)replacedConfig.acceleration) *
+                        1000000.0),
+                0.0001);
 
     StepperBase::configureIntervalTables(40000.0f, 160000.0f);
 }
@@ -1604,28 +1661,28 @@ void testEncoderIsrFiltering()
 
     host_advance_us(10000);
     Paddle::isrReadEncoder0();
-    EXPECT(rig.p0.futureTarget == 101);
+    EXPECT(rig.p0.futureTarget == 100 + PADDLE_ENCODER_INCREMENT);
 
     // An edge inside the minimum pulse width is ignored as bounce and does
     // not move the timestamp.
     host_advance_us(100);
     Paddle::isrReadEncoder0();
-    EXPECT(rig.p0.futureTarget == 101);
+    EXPECT(rig.p0.futureTarget == 100 + PADDLE_ENCODER_INCREMENT);
 
     host_advance_us(9900);
     Paddle::isrReadEncoder0();
-    EXPECT(rig.p0.futureTarget == 102);
+    EXPECT(rig.p0.futureTarget == 100 + 2 * PADDLE_ENCODER_INCREMENT);
 
     // The minimum pulse width is runtime configurable; an interval equal to
     // the threshold is accepted.
     config.encoderMinPulseWidthUs = 2000;
     host_advance_us(1500);
     Paddle::isrReadEncoder0();
-    EXPECT(rig.p0.futureTarget == 102);
+    EXPECT(rig.p0.futureTarget == 100 + 2 * PADDLE_ENCODER_INCREMENT);
 
     host_advance_us(500);
     Paddle::isrReadEncoder0();
-    EXPECT(rig.p0.futureTarget == 103);
+    EXPECT(rig.p0.futureTarget == 100 + 3 * PADDLE_ENCODER_INCREMENT);
 
     // Fill the window with fast pulses, then idle past the gap. The gap edge
     // must clear stale fast samples so the following slow pulse is rejected
@@ -1636,7 +1693,7 @@ void testEncoderIsrFiltering()
         Paddle::isrReadEncoder0();
     }
     const long fastTarget = rig.p0.futureTarget;
-    EXPECT(fastTarget == 119);
+    EXPECT(fastTarget == 100 + 19 * PADDLE_ENCODER_INCREMENT);
 
     host_advance_us(300000);
     Paddle::isrReadEncoder0();
