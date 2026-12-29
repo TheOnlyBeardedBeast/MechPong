@@ -243,6 +243,7 @@ X limit switch uses GPIO40 there:
 | Player 2 home limit switch | 12 |
 | Player 2 serve buttons (primary / additional) | 13 / 9 |
 | WAV Trigger + score display UART TX / RX (`Serial1`, 57600 baud) | 16 / 17 |
+| Telemetry UART TX / RX (Waveshare RP2350B only, `Serial2`/UART1, 921600 baud) | 42 / 41 |
 | Shared stepper driver enable | 6 |
 | NeoPixel / WS2812B lighting strip data | 7 |
 | Status LED | `LED_BUILTIN` (Pico GPIO25; Waveshare LED2 GPIO23) |
@@ -268,10 +269,10 @@ On the standard Pico 2 / Pico header, every broken-out GPIO is assigned except:
 GPIO23, GPIO24 and GPIO29 are not broken out on the Pico / Pico 2 header, and
 GPIO25 drives the onboard status LED.
 
-On the Waveshare RP2350B-Plus-W, the corresponding unused header GPIOs are
-**GPIO41** and **GPIO42**; GPIO40 replaces GPIO26 for the ball X limit switch,
-GPIO23 drives LED2, and the extra pad GPIOs GPIO24–GPIO35 are unused by the
-firmware.
+On the Waveshare RP2350B-Plus-W, GPIO40 replaces GPIO26 for the ball X limit
+switch, GPIO41 (RX) and GPIO42 (TX) carry the UART1 telemetry link, and GPIO23
+drives LED2. There are no unused broken-out header GPIOs on this board; the
+extra pad GPIOs GPIO24–GPIO35 are unused by the firmware.
 
 ### Runtime configuration
 
@@ -312,8 +313,9 @@ Configuration that is not runtime-injectable stays compile-time:
 - fixed hardware pin assignments and the driver enable polarity;
 - paddle encoder increment size in microsteps (`PADDLE_ENCODER_INCREMENT`,
   currently 2);
-- `TELEMETRY_ENABLED` and the telemetry baud rate, pins and sample rate in
-  `lib/Utils/Configuration.hpp`;
+- telemetry enablement, baud rate, pins and sample rate in
+  `lib/Utils/Configuration.hpp` (enabled by default on the RP2350B where
+  GPIO41/42 are available, compiled out on Pico / Pico 2);
 - lighting settings (`PONG_LIGHTING_ENABLED`, `LIGHTING_LED_PIN`,
   `LIGHTING_LED_COUNT`, brightness cap and power limiter) in
   `lib/Utils/Configuration.hpp`.
@@ -492,12 +494,14 @@ Interrupts for an AI-controlled paddle are ignored.
 
 ### Telemetry
 
-Position telemetry is compiled in by setting `TELEMETRY_ENABLED` to `1` in
-`lib/Utils/Configuration.hpp` (default `0`). It is off by default because
-`Serial1` (UART0, GP16 TX / GP17 RX) currently also drives the WAV Trigger and
-score displays at 57600 baud; enabling it reconfigures `Serial1` to
-`TELEMETRY_BAUD` (921600) and mixes binary frames into that bus, so enable it
-once those peripherals move to the secondary Pico.
+Telemetry runs on UART1 through `Serial2` on **GPIO42 (TX)** and **GPIO41
+(RX)** at `TELEMETRY_BAUD` (921600). Those pins are only available on the
+Waveshare RP2350B-Plus-W, so telemetry is enabled by default in the `pico2b`
+environment and compiled out automatically on the Pico / Pico 2 environments
+where GPIO41/42 do not exist. On the RP2350B it can be disabled with
+`-DTELEMETRY_ENABLED=0` in `lib/Utils/Configuration.hpp` or `build_flags`.
+Because telemetry uses its own UART, it no longer shares `Serial1` with the
+WAV Trigger and score displays.
 
 When enabled, `loop1()` calls `Pong::updateTelemetry()` each millisecond on
 core 1 so sampling continues while core 0 is blocked in a state transition.
@@ -505,7 +509,7 @@ Position frames are emitted at `TELEMETRY_RATE_HZ` (default 30 Hz), and
 gameplay events are queued as they occur. Encoding and transmission are
 non-blocking: complete frames are queued in a 128-byte ring (guarded by a
 critical section because events come from core 0 and position sampling runs on
-core 1) and drained to `Serial1` only while `Serial1.availableForWrite()`
+core 1) and drained to `Serial2` only while `Serial2.availableForWrite()`
 reports room. When the ring is full the new frame is dropped and counted.
 
 Every frame is fixed at 18 bytes and little-endian. The first eight bytes are
@@ -616,7 +620,7 @@ TX/RX pair as the WAV Trigger.
 | `lib/StepperBase` | Shared stepper motion control, travel limits, locking, and PIO step generation |
 | `lib/WavTrigger` | Robertsonics WAV Trigger serial control library |
 | `lib/ScoreBoard` | In-firmware score tracking and serial mechanical display output |
-| `lib/Telemetry` | Optional non-blocking binary position telemetry over `Serial1` |
+| `lib/Telemetry` | Non-blocking binary position telemetry over `Serial2` (UART1, RP2350B only) |
 | `lib/GameLighting` | WS2812B strip effects, hit-to-LED mapping and the queued lighting controller |
 | `lib/Switch` | Limit switch / button wrapper |
 | `lib/Utils` | Runtime configuration, compile-time angles/geometry, game state, PIO program, math helpers |
