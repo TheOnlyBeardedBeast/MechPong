@@ -26,7 +26,7 @@ struct TelemetrySample
     uint8_t state = 0;
 };
 
-/// @brief Non-blocking binary position and event telemetry over Serial1.
+/// @brief Non-blocking binary position and event telemetry over Serial2 (UART1).
 ///
 /// Frames are fixed-size, little-endian packets. Position frames (type 0x01)
 /// carry a timestamp, the ball X/Y positions (microsteps), both paddle
@@ -35,8 +35,8 @@ struct TelemetrySample
 ///
 /// Samples may be published from core 0 (gameplay events) and core 1
 /// (position sampling); ring and sequence state are guarded by a critical
-/// section. Frames are drained to Serial1 only while
-/// Serial1.availableForWrite() reports room, so an output stall drops frames
+/// section. Frames are drained to Serial2 only while
+/// Serial2.availableForWrite() reports room, so an output stall drops frames
 /// instead of blocking the caller. The sequence byte increments for every
 /// publish attempt of either frame type, including dropped ones, so receivers
 /// can spot gaps.
@@ -56,7 +56,7 @@ public:
     Telemetry(const Telemetry &) = delete;
     Telemetry &operator=(const Telemetry &) = delete;
 
-    /// @brief Configure Serial1 (GP16 TX / GP17 RX) and reset the stream.
+    /// @brief Configure Serial2 (UART1, GP42 TX / GP41 RX) and reset the stream.
     void begin(uint16_t rateHz);
 
     /// @brief Returns true when the next sample should be captured at nowUs.
@@ -80,7 +80,7 @@ public:
     bool publishEvent(TelemetryEvent event, uint8_t arg = 0,
                       uint16_t detail = 0);
 
-    /// @brief Write queued bytes to Serial1 without blocking.
+    /// @brief Write queued bytes to Serial2 without blocking.
     void flush();
 
     uint32_t sentFrames() const { return _sentFrames; }

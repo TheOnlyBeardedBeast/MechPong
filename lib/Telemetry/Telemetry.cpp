@@ -68,9 +68,9 @@ void Telemetry::begin(uint16_t rateHz)
     resetState();
     critical_section_exit(&_lock);
 
-    Serial1.setTX(TELEMETRY_TX_PIN);
-    Serial1.setRX(TELEMETRY_RX_PIN);
-    Serial1.begin(TELEMETRY_BAUD);
+    Serial2.setTX(TELEMETRY_TX_PIN);
+    Serial2.setRX(TELEMETRY_RX_PIN);
+    Serial2.begin(TELEMETRY_BAUD);
 }
 
 bool Telemetry::sampleDue(uint32_t nowUs)
@@ -158,15 +158,15 @@ void Telemetry::flush()
         }
         critical_section_exit(&_lock);
 
-        if (!haveByte || Serial1.availableForWrite() <= 0)
+        if (!haveByte || Serial2.availableForWrite() <= 0)
         {
             break;
         }
 
-        // Do not hold the telemetry lock while writing to Serial1, so an
+        // Do not hold the telemetry lock while writing to Serial2, so an
         // event publish from the other core can never deadlock against the
         // serial driver mutex.
-        const size_t written = Serial1.write(byte);
+        const size_t written = Serial2.write(byte);
         if (written == 0)
         {
             break;

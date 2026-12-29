@@ -126,9 +126,8 @@ Pong::Pong(const PongConfig &config) : _config(config)
     PONG_TRACE("Pong score rendered");
 
 #if TELEMETRY_ENABLED
-    // Serial1 (GP16 TX / GP17 RX) is dedicated to the Luckfox once the audio
-    // and score displays run on the secondary Pico. This runs after
-    // WavTrigger::start() so the telemetry baud rate wins.
+    // Telemetry uses UART1 (Serial2, GP42 TX / GP41 RX) and therefore does not
+    // share Serial1 with the WAV Trigger and score displays.
     this->_telemetry.begin(TELEMETRY_RATE_HZ);
     this->ctx.telemetry = &this->_telemetry;
 #endif

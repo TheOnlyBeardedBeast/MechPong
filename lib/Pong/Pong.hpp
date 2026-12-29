@@ -18,9 +18,9 @@ public:
     explicit Pong(const PongConfig &config);
     void run();
 
-    /// @brief Sample ball/paddle positions and service the Serial1 telemetry
-    /// link. Call from core 1 so sampling continues while core 0 is blocked
-    /// in a state transition. No-op unless TELEMETRY_ENABLED is set.
+    /// @brief Sample ball/paddle positions and service the Serial2 (UART1)
+    /// telemetry link. Call from core 1 so sampling continues while core 0 is
+    /// blocked in a state transition. No-op unless TELEMETRY_ENABLED is set.
     void updateTelemetry();
 
     /// @brief Service queued lighting commands and advance the LED

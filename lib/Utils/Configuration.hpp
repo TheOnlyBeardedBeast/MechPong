@@ -42,21 +42,24 @@ constexpr long PADDLE_ENCODER_INCREMENT = 2;
 constexpr uint8_t STEPPER_ENABLE_PIN = 6;
 constexpr bool STEPPER_ENABLE_ACTIVE_HIGH = false;
 
-// Live telemetry stream over Serial1 (UART0, GP16 TX / GP17 RX).
+// Live telemetry stream over Serial2 (UART1, GP42 TX / GP41 RX).
 //
-// Toggle this single switch to compile in and start streaming ball and paddle
-// position frames to the Luckfox. It is disabled by default because Serial1 is
-// currently shared with the WAV Trigger and Alfa-Zeta score displays at
-// 57600 baud; enabling it reconfigures Serial1 to TELEMETRY_BAUD and mixes
-// binary frames into that bus. Enable it once those peripherals move to the
-// secondary Pico.
+// UART1 telemetry pins 41 and 42 are only available on the RP2350B
+// (Waveshare RP2350B-Plus-W), so telemetry is enabled by default there and
+// compiled out on standard Pico / Pico 2 boards. On the RP2350B it can still
+// be disabled with -DTELEMETRY_ENABLED=0.
+#if defined(ARDUINO_WAVESHARE_RP2350B_PLUS_W)
 #ifndef TELEMETRY_ENABLED
+#define TELEMETRY_ENABLED 1
+#endif
+#else
+#undef TELEMETRY_ENABLED
 #define TELEMETRY_ENABLED 0
 #endif
 constexpr uint32_t TELEMETRY_BAUD = 921600;
 constexpr uint16_t TELEMETRY_RATE_HZ = 30;
-constexpr uint8_t TELEMETRY_TX_PIN = 16;
-constexpr uint8_t TELEMETRY_RX_PIN = 17;
+constexpr uint8_t TELEMETRY_TX_PIN = 42;
+constexpr uint8_t TELEMETRY_RX_PIN = 41;
 
 // Game lighting strip: a 167-LED WS2812B strip driven from GPIO 7 through
 // FastLED (PIO1, since the four stepper state machines claim all of PIO0).
