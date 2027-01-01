@@ -21,10 +21,10 @@ namespace
 constexpr uint32_t FIXED_OVERHEAD_US = 17;
 constexpr uint32_t MAX_DELAY_US = 0x7FFFFFFF;
 
-constexpr uint8_t INTERVAL_TABLE_COUNT = 2;
+constexpr uint8_t INTERVAL_TABLE_COUNT = 3;
 
-// Exactly two shared tables: Normal and QuickStop. Steppers point at one of
-// them; a configuration change rebuilds both tables in place.
+// Exactly three shared tables: Ball, Paddle and PaddleQuickStop. Steppers
+// point at one of them; a configuration change rebuilds all tables in place.
 struct IntervalTableSet
 {
     critical_section_t lock;
@@ -398,10 +398,12 @@ void StepperBase::computeNewSpeed()
         _speed = -_speed;
 }
 
-void StepperBase::configureIntervalTables(float acceleration,
-                                          float quickStopAcceleration)
+void StepperBase::configureIntervalTables(float ballAcceleration,
+                                          float paddleAcceleration,
+                                          float paddleQuickStopAcceleration)
 {
-    if (acceleration <= 0.0f || quickStopAcceleration <= 0.0f)
+    if (ballAcceleration <= 0.0f || paddleAcceleration <= 0.0f ||
+        paddleQuickStopAcceleration <= 0.0f)
     {
         return;
     }
@@ -409,16 +411,20 @@ void StepperBase::configureIntervalTables(float acceleration,
     IntervalTableSet &set = intervalTables();
     critical_section_enter_blocking(&set.lock);
 
-    StepperIntervalTable &normal =
-        set.tables[static_cast<uint8_t>(StepperAccelerationProfile::Normal)];
-    StepperIntervalTable &quick =
-        set.tables[static_cast<uint8_t>(StepperAccelerationProfile::QuickStop)];
+    StepperIntervalTable &ball =
+        set.tables[static_cast<uint8_t>(StepperAccelerationProfile::Ball)];
+    StepperIntervalTable &paddle =
+        set.tables[static_cast<uint8_t>(StepperAccelerationProfile::Paddle)];
+    StepperIntervalTable &quick = set.tables[static_cast<uint8_t>(
+        StepperAccelerationProfile::PaddleQuickStop)];
 
-    if (normal.acceleration != acceleration ||
-        quick.acceleration != quickStopAcceleration)
+    if (ball.acceleration != ballAcceleration ||
+        paddle.acceleration != paddleAcceleration ||
+        quick.acceleration != paddleQuickStopAcceleration)
     {
-        buildIntervalTable(normal, acceleration);
-        buildIntervalTable(quick, quickStopAcceleration);
+        buildIntervalTable(ball, ballAcceleration);
+        buildIntervalTable(paddle, paddleAcceleration);
+        buildIntervalTable(quick, paddleQuickStopAcceleration);
     }
 
     critical_section_exit(&set.lock);

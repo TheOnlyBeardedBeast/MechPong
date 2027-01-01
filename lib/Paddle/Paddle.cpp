@@ -101,11 +101,12 @@ void Paddle::initializeStepper(int step, int dir, const PongConfig *config)
     pinMode(dir, OUTPUT);
 
     StepperBase::configureIntervalTables(
-        static_cast<float>(cfg.acceleration),
+        static_cast<float>(cfg.ballAcceleration),
+        static_cast<float>(cfg.paddleAcceleration),
         static_cast<float>(cfg.quickStopAcceleration));
     this->_stepper = new PaddleStepper(step, dir, this->_config);
     this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed());
-    this->_stepper->setAccelerationProfile(StepperAccelerationProfile::Normal);
+    this->_stepper->setAccelerationProfile(StepperAccelerationProfile::Paddle);
 }
 
 void Paddle::applyConfiguration()
@@ -122,11 +123,12 @@ void Paddle::applyConfiguration()
     this->futureTarget = clampedTarget;
 
     StepperBase::configureIntervalTables(
-        static_cast<float>(cfg.acceleration),
+        static_cast<float>(cfg.ballAcceleration),
+        static_cast<float>(cfg.paddleAcceleration),
         static_cast<float>(cfg.quickStopAcceleration));
     this->_stepper->setPositionLimits(0, cfg.paddleLimit);
     this->_stepper->setMaxSpeed(cfg.paddleMaxSpeed());
-    this->_stepper->setAccelerationProfile(StepperAccelerationProfile::Normal);
+    this->_stepper->setAccelerationProfile(StepperAccelerationProfile::Paddle);
 }
 
 void Paddle::center()
@@ -463,9 +465,9 @@ void Paddle::quickStop()
 {
     // Switches both steppers to the prebuilt quick-stop acceleration table.
     Paddle::instances[0]->_stepper->setAccelerationProfile(
-        StepperAccelerationProfile::QuickStop);
+        StepperAccelerationProfile::PaddleQuickStop);
     Paddle::instances[1]->_stepper->setAccelerationProfile(
-        StepperAccelerationProfile::QuickStop);
+        StepperAccelerationProfile::PaddleQuickStop);
 
     Paddle::instances[0]->_stepper->stop();
     Paddle::instances[1]->_stepper->stop();
@@ -474,9 +476,9 @@ void Paddle::quickStop()
 void Paddle::resetAcceleration()
 {
     Paddle::instances[0]->_stepper->setAccelerationProfile(
-        StepperAccelerationProfile::Normal);
+        StepperAccelerationProfile::Paddle);
     Paddle::instances[1]->_stepper->setAccelerationProfile(
-        StepperAccelerationProfile::Normal);
+        StepperAccelerationProfile::Paddle);
 }
 
 // ---------------------------------------------------------------------------
@@ -493,7 +495,7 @@ byte Paddle::tryShoot(Ball *ball)
 {
     const PongConfig &cfg = this->configuration();
     float tHit = fabsf(ball->_xStepper->speed()) /
-                 (float)cfg.acceleration;
+                 (float)cfg.ballAcceleration;
 
     if (tHit <= 0.0f)
     {

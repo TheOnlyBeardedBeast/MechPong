@@ -8,11 +8,12 @@ constexpr uint16_t STEPPER_INTERVAL_TABLE_SIZE = 512;
 
 struct StepperIntervalTable;
 
-/// @brief Which of the two shared acceleration profiles a stepper uses.
+/// @brief Which of the shared acceleration profiles a stepper uses.
 enum class StepperAccelerationProfile : uint8_t
 {
-    Normal = 0,
-    QuickStop = 1,
+    Ball = 0,
+    Paddle = 1,
+    PaddleQuickStop = 2,
 };
 
 /// @brief Shared stepper motion control with PIO step generation.
@@ -53,16 +54,17 @@ public:
     void setSpeed(float speed);
     float speed();
 
-    /// @brief Build (or replace) the two shared acceleration tables.
+    /// @brief Build (or replace) the shared acceleration tables.
     ///
-    /// All steppers share two precomputed interval tables: one for normal
-    /// motion and one for the paddle quick-stop. Calling this with new values
-    /// rebuilds the two tables in place; call setAccelerationProfile() on the
+    /// All steppers share three precomputed interval tables: ball motion,
+    /// paddle motion and paddle quick-stop. Calling this with new values
+    /// rebuilds the tables in place; call setAccelerationProfile() on the
     /// steppers to refresh their cached acceleration parameters.
-    static void configureIntervalTables(float acceleration,
-                                        float quickStopAcceleration);
+    static void configureIntervalTables(float ballAcceleration,
+                                        float paddleAcceleration,
+                                        float paddleQuickStopAcceleration);
 
-    /// @brief Select the normal or quick-stop shared table without rebuilding.
+    /// @brief Select one of the shared acceleration tables without rebuilding.
     void setAccelerationProfile(StepperAccelerationProfile profile);
 
     /// @brief Shared precomputed step intervals (microseconds) in use, or null.

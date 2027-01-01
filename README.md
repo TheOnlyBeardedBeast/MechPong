@@ -281,7 +281,8 @@ Runtime-tunable values live in `struct PongConfig`
 
 - playfield geometry and paddle dimensions,
 - top speed selection (derived speed levels and scaled paddle maximum speed),
-  motion acceleration (`acceleration`) and paddle quick-stop acceleration
+  ball acceleration (`ballAcceleration`), paddle acceleration
+  (`paddleAcceleration`) and paddle quick-stop acceleration
   (`quickStopAcceleration`),
 - button gesture durations (`aiHoldMs`, `calibrationHoldMs`, `demoHoldMs`,
   `serveCancelHoldMs`), AI skill and AI serve delay,
@@ -448,11 +449,12 @@ command. The PIO runs at 1 MHz, so its timing unit is 1 µs.
 
 The PIO IRQ handler runs on core 1. One IRQ per executed step advances the
 position, recomputes the acceleration profile and pushes the next command, so
-the CPU never polls a stepper for timing. There are exactly two shared
-512-entry acceleration step-interval tables: normal motion and paddle
-quick-stop. They are built from `PongConfig::acceleration` and
-`PongConfig::quickStopAcceleration`, shared by every stepper, and rebuilt in
-place when the configuration is applied. Switching profile (for example
+the CPU never polls a stepper for timing. There are exactly three shared
+512-entry acceleration step-interval tables: ball motion, paddle motion and
+paddle quick-stop. They are built from `PongConfig::ballAcceleration`,
+`PongConfig::paddleAcceleration` and `PongConfig::quickStopAcceleration`,
+shared by the ball and paddle steppers respectively, and rebuilt in place when
+the configuration is applied. Switching profile (for example
 `Paddle::quickStop()`) only swaps the stepper's table pointer. If a target
 changes mid-move, the next IRQ recalculates against the new target; the step
 already in flight still executes, but it is counted, so the tracked position

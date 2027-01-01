@@ -27,8 +27,8 @@ bool PongConfig::isValid() const
         return false;
     }
 
-    if (acceleration == 0 || quickStopAcceleration == 0 ||
-        paddleMaxSpeedBase == 0)
+    if (ballAcceleration == 0 || paddleAcceleration == 0 ||
+        quickStopAcceleration == 0 || paddleMaxSpeedBase == 0)
     {
         return false;
     }
