@@ -898,30 +898,32 @@ void testServeCancelMatch()
     };
     expectSerial1Equals(gameOverExpected, sizeof(gameOverExpected));
 
-    // Entering the next state centers only the ball first so the paddles do
-    // not sweep through the ball on their way to the center.
+    // A match cancelled during serve leaves the ball on the safe serve line.
+    // Centering can start the ball and both paddles together right away.
     const long centerX = config.gameplayAreaX >> 1;
     const long centerY = config.gameplayAreaY >> 1;
+    const long safeLeftX = config.ballOffset();
+    const long safeY = 1500;
+    ball._xStepper->setCurrentPosition(safeLeftX);
+    ball._yStepper->setCurrentPosition(safeY);
     next->enter(ctx);
+    EXPECT(ball._xStepper->targetPosition() == safeLeftX);
+    EXPECT(ball._yStepper->targetPosition() == safeY);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    // The ball is already on the safe line, so the first run starts centering
+    // the ball and both paddles simultaneously.
+    EXPECT(next->run(ctx) == NULL);
     EXPECT(ball._xStepper->targetPosition() == centerX);
     EXPECT(ball._yStepper->targetPosition() == centerY);
-    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
-    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
-
-    // While the ball is still centering the paddles must stay put.
-    EXPECT(next->run(ctx) == NULL);
-    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
-    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
-
-    // Once the ball is centered, the paddles start moving to the center.
-    ball._xStepper->setCurrentPosition(centerX);
-    ball._yStepper->setCurrentPosition(centerY);
-    EXPECT(!ball.isRunning());
-    EXPECT(next->run(ctx) == NULL);
     EXPECT(rig.p0._stepper->targetPosition() == config.paddleCenter());
     EXPECT(rig.p1._stepper->targetPosition() == config.paddleCenter());
 
-    // The state finishes only after the paddles have finished centering.
+    // The state finishes only after the ball and both paddles have centered.
+    EXPECT(next->run(ctx) == NULL);
+    ball._xStepper->setCurrentPosition(centerX);
+    ball._yStepper->setCurrentPosition(centerY);
     EXPECT(next->run(ctx) == NULL);
     rig.p0._stepper->setCurrentPosition(config.paddleCenter());
     rig.p1._stepper->setCurrentPosition(config.paddleCenter());
@@ -945,28 +947,73 @@ void testCenterStateSequencing()
 
     const long centerX = config.gameplayAreaX >> 1;
     const long centerY = config.gameplayAreaY >> 1;
+    const long safeLeftX = config.ballOffset();
+    const long safeRightX =
+        (long)config.gameplayAreaX - config.ballOffset();
 
     PongState *state = &centerState();
+
+    // From the left goal wall the ball first retracts on X only, keeping Y.
+    const long goalY = 900;
+    ball._xStepper->setCurrentPosition(0);
+    ball._yStepper->setCurrentPosition(goalY);
     state->enter(ctx);
+    EXPECT(ball._xStepper->targetPosition() == safeLeftX);
+    EXPECT(ball._yStepper->targetPosition() == goalY);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    // Paddles wait until the ball reaches the safe X line.
+    EXPECT(state->run(ctx) == NULL);
+    EXPECT(ball._xStepper->targetPosition() == safeLeftX);
+    EXPECT(ball._yStepper->targetPosition() == goalY);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    // Once on the safe line, ball and paddles center simultaneously.
+    ball._xStepper->setCurrentPosition(safeLeftX);
+    EXPECT(state->run(ctx) == NULL);
     EXPECT(ball._xStepper->targetPosition() == centerX);
     EXPECT(ball._yStepper->targetPosition() == centerY);
-    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
-    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
-
-    // Paddles wait until the ball has reached the center.
-    EXPECT(state->run(ctx) == NULL);
-    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
-    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
-
-    ball._xStepper->setCurrentPosition(centerX);
-    ball._yStepper->setCurrentPosition(centerY);
-    EXPECT(state->run(ctx) == NULL);
     EXPECT(rig.p0._stepper->targetPosition() == config.paddleCenter());
     EXPECT(rig.p1._stepper->targetPosition() == config.paddleCenter());
 
+    // Both the ball and the paddles must finish centering.
+    EXPECT(state->run(ctx) == NULL);
+    ball._xStepper->setCurrentPosition(centerX);
+    ball._yStepper->setCurrentPosition(centerY);
     EXPECT(state->run(ctx) == NULL);
     rig.p0._stepper->setCurrentPosition(config.paddleCenter());
     rig.p1._stepper->setCurrentPosition(config.paddleCenter());
+    EXPECT(state->run(ctx) == &matchInitState());
+
+    // From the right goal wall the ball retracts to the right safe line.
+    rig.p0._stepper->setCurrentPosition(0);
+    rig.p1._stepper->setCurrentPosition(0);
+    ball._xStepper->setCurrentPosition(config.gameplayAreaX);
+    ball._yStepper->setCurrentPosition(goalY);
+    state->enter(ctx);
+    EXPECT(ball._xStepper->targetPosition() == safeRightX);
+    EXPECT(ball._yStepper->targetPosition() == goalY);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(state->run(ctx) == NULL);
+    EXPECT(ball._xStepper->targetPosition() == safeRightX);
+    EXPECT(rig.p0._stepper->targetPosition() != config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() != config.paddleCenter());
+
+    // A ball already in the safe area (for example centered in standby)
+    // starts centering immediately without a pull to a side line.
+    ball._xStepper->setCurrentPosition(centerX);
+    ball._yStepper->setCurrentPosition(centerY);
+    rig.p0._stepper->setCurrentPosition(config.paddleCenter());
+    rig.p1._stepper->setCurrentPosition(config.paddleCenter());
+    state->enter(ctx);
+    EXPECT(ball._xStepper->targetPosition() == centerX);
+    EXPECT(ball._yStepper->targetPosition() == centerY);
+    EXPECT(state->run(ctx) == NULL);
+    EXPECT(rig.p0._stepper->targetPosition() == config.paddleCenter());
+    EXPECT(rig.p1._stepper->targetPosition() == config.paddleCenter());
     EXPECT(state->run(ctx) == &matchInitState());
 }
 

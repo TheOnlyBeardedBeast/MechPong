@@ -18,30 +18,46 @@ public:
     void enter(PongContext &ctx) override
     {
         ctx.score.resetScore();
-        _paddlesStarted = false;
+        _centeringStarted = false;
 
-        // Center the ball first. Moving the paddles while the ball is still
-        // near a paddle could make the paddle hit the ball on its way to the
-        // center.
-        ctx.ball->center();
+        // First retract the ball on X only to the same safe X line used by
+        // AlignBallState. A ball left at a goal wall is still inside the
+        // paddle's X reach, so moving it on Y (or moving the paddle) could
+        // touch the paddle. Once it is at the safe line, the ball and both
+        // paddles can center simultaneously.
+        const PongConfig &cfg = ctx.cfg();
+        const long x = ctx.ball->getX();
+        const long leftSafeX = cfg.ballOffset();
+        const long rightSafeX =
+            (long)cfg.gameplayAreaX - cfg.ballOffset();
+
+        if (x < leftSafeX)
+        {
+            ctx.ball->setposition(leftSafeX, ctx.ball->getY());
+        }
+        else if (x > rightSafeX)
+        {
+            ctx.ball->setposition(rightSafeX, ctx.ball->getY());
+        }
     }
 
     PongState *run(PongContext &ctx) override
     {
-        if (ctx.ball->isRunning())
+        if (!_centeringStarted)
         {
-            return NULL;
-        }
+            if (ctx.ball->isRunning())
+            {
+                return NULL;
+            }
 
-        if (!_paddlesStarted)
-        {
-            _paddlesStarted = true;
+            _centeringStarted = true;
+            ctx.ball->center();
             Paddle::instances[0]->_stepper->moveTo(ctx.cfg().paddleCenter());
             Paddle::instances[1]->_stepper->moveTo(ctx.cfg().paddleCenter());
             return NULL;
         }
 
-        if (Paddle::isRunning())
+        if (ctx.ball->isRunning() || Paddle::isRunning())
         {
             return NULL;
         }
@@ -50,7 +66,7 @@ public:
     }
 
 private:
-    bool _paddlesStarted = false;
+    bool _centeringStarted = false;
 };
 } // namespace
 
