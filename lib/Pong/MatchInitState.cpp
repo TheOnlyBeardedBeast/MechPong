@@ -50,7 +50,13 @@ public:
 
         ctx.ball->resetSpeeds();
 
-        ctx.players[ctx.shooter]->paddle->subscribe(ctx.ball->subscriber());
+        Paddle *shooterPaddle = ctx.players[ctx.shooter]->paddle;
+        shooterPaddle->subscribe(ctx.ball->subscriber());
+
+        // While the ball is attached to the shooter's paddle for the serve it
+        // follows the paddle at the paddle's max speed. The ball's own speed
+        // limit is restored once the serve is released.
+        ctx.ball->_yStepper->setMaxSpeed(shooterPaddle->_stepper->maxSpeed());
 
         Paddle::attachPaddles();
 

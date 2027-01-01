@@ -839,6 +839,77 @@ void testServeWithEitherButton()
     g_standbyButtonsSimulated = false;
 }
 
+void testServeFollowSpeed()
+{
+    host_reset_time();
+    PongConfig config;
+    PaddleFixture rig(&config);
+    Ball ball;
+    ball.init(18, 19, 21, 20, &config);
+    WavTrigger sound;
+    Switch button0(2);
+    Switch button0Extra(8);
+    Switch button1(13);
+    Switch button1Extra(9);
+    PongPlayer player0(&rig.p0, &button0, &button0Extra);
+    PongPlayer player1(&rig.p1, &button1, &button1Extra);
+
+    PongContext ctx;
+    ctx.ball = &ball;
+    ctx.players[0] = &player0;
+    ctx.players[1] = &player1;
+    ctx.sound = &sound;
+    ctx.config = &config;
+    ctx.shooter = Player::Player1;
+
+    rig.p0._stepper->setCurrentPosition(config.paddleCenter());
+    rig.p1._stepper->setCurrentPosition(config.paddleCenter());
+
+    // Move the ball to its serve position in front of Player 1's paddle.
+    PongState *init = &matchInitState();
+    init->enter(ctx);
+    ball._xStepper->setCurrentPosition(ball._xStepper->targetPosition());
+    ball._yStepper->setCurrentPosition(ball._yStepper->targetPosition());
+    EXPECT(init->run(ctx) == &matchServeState());
+    EXPECT(Paddle::attached);
+    EXPECT(rig.p0._stepper->maxSpeed() > (float)config.startSpeed());
+    EXPECT_NEAR(ball._xStepper->maxSpeed(), (float)config.startSpeed(), 0.01);
+
+    // While following the shooter paddle during the serve, the ball Y axis
+    // uses the paddle's max speed.
+    EXPECT_NEAR(ball._yStepper->maxSpeed(),
+                rig.p0._stepper->maxSpeed(), 0.01);
+    rig.p0._stepper->moveTo(config.paddleCenter() + 200);
+    EXPECT(ball._yStepper->targetPosition() ==
+           rig.p0._stepper->targetPosition() + (long)config.ballWidth);
+    EXPECT_NEAR(ball._yStepper->maxSpeed(),
+                rig.p0._stepper->maxSpeed(), 0.01);
+
+    // Releasing the serve restores the ball's own speed limit for the shot
+    // and stops the ball from following the paddle.
+    host_digital_read_hook = simulatedStandbyButtons;
+    g_standbyButtonsSimulated = true;
+    g_button0ReleaseUs = 0;
+    g_button0ExtraReleaseUs = 0;
+    g_button1ReleaseUs = 0;
+    g_button1ExtraReleaseUs = 0;
+    host_reset_time();
+    g_button0ExtraReleaseUs = 100000u;
+    EXPECT(matchServeState().run(ctx) == &serveProgressState());
+    EXPECT(ball._xStepper->maxSpeed() <=
+           (float)config.startSpeed() + 0.01f);
+    EXPECT(ball._yStepper->maxSpeed() <=
+           (float)config.startSpeed() + 0.01f);
+    EXPECT(ball._yStepper->maxSpeed() < rig.p0._stepper->maxSpeed());
+
+    const long ballYTarget = ball._yStepper->targetPosition();
+    rig.p0._stepper->moveTo(config.paddleCenter() + 400);
+    EXPECT(ball._yStepper->targetPosition() == ballYTarget);
+
+    host_digital_read_hook = nullptr;
+    g_standbyButtonsSimulated = false;
+}
+
 void testServeCancelMatch()
 {
     host_reset_time();
@@ -2237,6 +2308,7 @@ int main()
     testAiDemoBothSides();
     testStandbyDemoGesture();
     testServeWithEitherButton();
+    testServeFollowSpeed();
     testServeCancelMatch();
     testCenterStateSequencing();
     testPositionLimits();

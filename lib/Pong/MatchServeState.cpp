@@ -107,6 +107,9 @@ PongState *MatchServeState::run(PongContext &ctx)
     float angle = ((modifier * 5.f) + (ctx.shooter == Player::Player1 ? 180.f : 0.0f));
 
     ctx.ball->resetGameSpeed();
+    // The ball no longer follows the paddle, so apply the ball's own speed
+    // limit to the serve shot.
+    ctx.ball->resetSpeeds();
     ctx.ball->shootDeg(angle, false);
     ctx.emitEvent(TelemetryEvent::Serve, static_cast<uint8_t>(ctx.shooter),
                   static_cast<uint16_t>(angle));
